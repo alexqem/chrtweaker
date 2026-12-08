@@ -31,6 +31,7 @@
     --ltft: #f97316;
     --volt: #2dd4bf;
     --ok: #22c55e;
+    --info: #3b82f6;
     --warn: #eab308;
     --cold: #fdba74;
     --warm: #7dd3fc;
@@ -280,7 +281,10 @@
   .tweak-banner.busy { border-color: var(--coolant); color: var(--coolant); }
   .tweak-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; margin-bottom: 18px; }
   .tweak-card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-  .tweak-title { font-weight: 600; font-size: 13px; color: var(--foreground); }
+  .tweak-title { font-weight: 600; font-size: 13px; color: var(--foreground); display: flex; align-items: center; gap: 6px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .dot-read { background: var(--info); }            /* действительно прочитано адаптером */
+  .dot-unknown { background: var(--muted-foreground); opacity: 0.5; }
   .tweak-desc { font-size: 12px; color: var(--muted-foreground); margin-top: 2px; }
   .tweak-meta { font-size: 10px; font-family: monospace; color: var(--chart-tick); margin-top: 4px; }
   .tweak-btn { background: var(--secondary); color: var(--foreground); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
@@ -749,17 +753,18 @@ async function loadTweaks() {
     const grid = document.getElementById('tweak-grid');
     grid.innerHTML = '';
     for (const t of data.tweaks || []) {
-      const isSup = supported[t.id] !== false;
+      const isSup = supported[t.id] === true;   // honestly read by the adapter this session
       const isChecked = !!states[t.id];
       const card = document.createElement('div');
       card.className = 'tweak-card';
       if (!isSup) card.style.opacity = '0.45';
-      const desc = isSup ? t.description : 'Не поддерживается на этом авто';
+      const dot = `<span title="${isSup ? 'прочитано адаптером' : 'не прочитано адаптером'}" class="dot ${isSup ? 'dot-read' : 'dot-unknown'}"></span>`;
+      const desc = isSup ? t.description : (supported[t.id] === false ? 'Не поддерживается на этом авто' : 'Не читалось в этой сессии');
       const warnBadge = t.verified === false ? `<div style="color:#f59e0b;font-size:12px;margin-top:2px;">⚠ не проверено на C-HR</div>` : '';
-      const info = `<div><div class="tweak-title">${t.title}</div><div class="tweak-desc">${desc}</div>${warnBadge}<div class="tweak-meta">${t.ecu} · ${t.protocol}</div></div>`;
+      const info = `<div><div class="tweak-title">${t.title}${dot}</div><div class="tweak-desc">${desc}</div>${warnBadge}<div class="tweak-meta">${t.ecu} · ${t.protocol}</div></div>`;
       const ctrl = t.kind === 'switch'
-        ? `<label class="switch"><input type="checkbox" ${isChecked ? 'checked' : ''} ${isSup ? '' : 'disabled'} onchange="runTweak('${t.id}', this.checked)"><span class="slider"></span></label>`
-        : `<button class="tweak-btn" ${isSup ? '' : 'disabled'} onclick="runTweak('${t.id}', true)">Execute</button>`;
+        ? `<label class="switch"><input type="checkbox" ${isChecked ? 'checked' : ''} ${isSup ? '' : 'disabled'} onchange="runTweak('${t.id}', this.checked, this)"><span class="slider"></span></label>`
+        : `<button class="tweak-btn" ${isSup ? '' : 'disabled'} onclick="runTweak('${t.id}', true, this)">Execute</button>`;
       card.innerHTML = info + ctrl;
       grid.appendChild(card);
     }
@@ -768,8 +773,9 @@ async function loadTweaks() {
   }
 }
 
-async function runTweak(id, enabled) {
+async function runTweak(id, enabled, el) {
   showTweakBanner('busy', '⏳ Sending command (' + id + ')...');
+  if (el) el.disabled = true;
   try {
     const res = await fetch('/api/tweak', {
       method: 'POST',
@@ -778,11 +784,15 @@ async function runTweak(id, enabled) {
     });
     const data = await res.json();
     showTweakBanner(data.ok ? 'ok' : 'err', (data.ok ? '✅ ' : '❌ ') + data.message);
+    if (!data.ok && el) el.checked = !enabled;   // command did not apply — revert the control
     const log = document.getElementById('tweak-log');
     log.value += (log.value ? '\n' : '') + (data.log_line || JSON.stringify(data));
     log.scrollTop = log.scrollHeight;
   } catch (e) {
     showTweakBanner('err', '❌ Request failed: ' + e);
+    if (el) el.checked = !enabled;
+  } finally {
+    if (el) el.disabled = false;
   }
 }
 

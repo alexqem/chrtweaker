@@ -301,6 +301,10 @@ def capture(port: str | None, simulate: bool, max_minutes: float, sim_time_scale
                         pass
                     try:
                         conn = connection.connect(port, simulate, sim_time_scale, log=log)
+                        if state:
+                            # rebind: the old bound method keeps pointing at the
+                            # dead ElmBLE and web ECU Tweaks would stay offline
+                            state.elm_send_fn = conn.send
                         fail_streak = 0
                         reconnects += 1
                         if reconnects > config.MAX_RECONNECTS:

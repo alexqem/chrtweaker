@@ -18,6 +18,7 @@ data class TweakSpec(
     val ecu: String,
     val protocol: String,
     val isSwitch: Boolean,
+    val kind: String = "switch",
     val writeOnCmd: String,
     val writeOffCmd: String? = null,
     val requiresVLinker: Boolean = true,
@@ -95,6 +96,7 @@ object EcuTweaks {
                 ecu = item.ecu,
                 protocol = item.protocol,
                 isSwitch = item.kind == "switch",
+                kind = item.kind,
                 writeOnCmd = item.writeOnCmd,
                 writeOffCmd = item.writeOffCmd,
                 requiresVLinker = item.requiresVLinker,
@@ -154,7 +156,7 @@ object EcuTweaks {
         val logs = mutableListOf<String>()
         val ts = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
 
-        val switchSpecs = specs.filter { it.isSwitch && !it.readCmd.isNullOrBlank() }
+        val switchSpecs = specs.filter { !it.readCmd.isNullOrBlank() && (it.isSwitch || it.kind == "button") }
         if (isSim || sendFn == null) {
             for (spec in switchSpecs) {
                 supported[spec.id] = true

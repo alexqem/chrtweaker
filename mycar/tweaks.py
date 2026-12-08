@@ -117,7 +117,7 @@ def read_all_switches(
     supported: dict[str, bool] = {}
     logs: list[str] = []
     ts = datetime.now().strftime("%H:%M:%S")
-    switches = [t for t in TWEAKS if t.kind == "switch" and t.read_cmd]
+    switches = [t for t in TWEAKS if t.read_cmd and t.kind in ("switch", "button")]
     if is_sim:
         for spec in switches:
             supported[spec.id] = True
