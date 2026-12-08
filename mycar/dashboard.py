@@ -11,6 +11,7 @@ import threading
 import time
 import uuid
 from collections import deque
+from datetime import datetime
 from pathlib import Path
 
 import uvicorn
@@ -81,12 +82,20 @@ def make_app(state: State) -> FastAPI:
     @app.get("/api/tweaks/states")
     def get_tweak_states():
         _, meta = state.snapshot()
-        return JSONResponse(
-            tweaks.read_all_switches(
+        try:
+            res = tweaks.read_all_switches(
                 elm_send_fn=state.elm_send_fn,
                 is_sim=bool(meta.get("sim")),
             )
-        )
+        except Exception as e:
+            # a dropped BLE link or a race with session teardown must never
+            # turn this endpoint into a plain-text 500 (the page does res.json())
+            res = {
+                "states": {},
+                "supported": {},
+                "logs": [f"[{datetime.now():%H:%M:%S}] OFFLINE | read failed: {e}"],
+            }
+        return JSONResponse(res)
 
     @app.post("/api/tweak")
     def post_tweak(payload: dict = Body(...)):
@@ -99,7 +108,15 @@ def make_app(state: State) -> FastAPI:
                 "message": "Нет активного OBD-подключения — настройки доступны во время сессии capture",
                 "log_line": "[-] OFFLINE | нет ELM-подключения, команда не отправлялась",
             })
-        return JSONResponse(tweaks.execute_tweak(tweak_id, enabled=enabled, elm_send_fn=state.elm_send_fn))
+        try:
+            return JSONResponse(tweaks.execute_tweak(tweak_id, enabled=enabled, elm_send_fn=state.elm_send_fn))
+        except Exception as e:
+            return JSONResponse({
+                "ok": False,
+                "tweak_id": tweak_id,
+                "message": f"Ошибка связи с адаптером: {e}",
+                "log_line": f"[{datetime.now():%H:%M:%S}] EXC | {tweak_id} | {e}",
+            })
 
     @app.websocket("/ws")
     async def ws(sock: WebSocket):
