@@ -90,10 +90,13 @@ def make_app(state: State) -> FastAPI:
         except Exception as e:
             # a dropped BLE link or a race with session teardown must never
             # turn this endpoint into a plain-text 500 (the page does res.json())
+            sf = state.elm_send_fn
+            bound = getattr(sf, "__self__", None)
+            diag = f"send_fn={'None' if sf is None else hex(id(sf))} alive={bound.alive() if bound else '?'}"
             res = {
                 "states": {},
                 "supported": {},
-                "logs": [f"[{datetime.now():%H:%M:%S}] OFFLINE | read failed: {e}"],
+                "logs": [f"[{datetime.now():%H:%M:%S}] OFFLINE | read failed: {type(e).__name__}: {e} | {diag}"],
             }
         return JSONResponse(res)
 

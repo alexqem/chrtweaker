@@ -145,6 +145,7 @@ class ElmBLE(ElmBase):
         self.profile_name = "?"
         self._buf = bytearray()
         self._lock = threading.Lock()
+        self._send_lock = threading.Lock()  # serialize transport: capture loop + dashboard endpoint share one link
         self._connected = False
         self._log = log
 
@@ -202,19 +203,20 @@ class ElmBLE(ElmBase):
         """
         if not self._connected:
             raise ConnectionError("BLE link dropped")
-        with self._lock:
-            self._buf.clear()
-        self._run(self._client.write_gatt_char(self._write_char, cmd.encode() + b"\r"))
-        if wait:
-            time.sleep(wait)
-        deadline = time.monotonic() + self.timeout
-        while time.monotonic() < deadline and self._connected:
+        with self._send_lock:  # one writer at a time: concurrent callers corrupt the exchange
             with self._lock:
-                if PROMPT in self._buf:
-                    break
-            time.sleep(0.02)
-        with self._lock:
-            out = bytes(self._buf).decode(errors="replace").strip()
+                self._buf.clear()
+            self._run(self._client.write_gatt_char(self._write_char, cmd.encode() + b"\r"))
+            if wait:
+                time.sleep(wait)
+            deadline = time.monotonic() + self.timeout
+            while time.monotonic() < deadline and self._connected:
+                with self._lock:
+                    if PROMPT in self._buf:
+                        break
+                time.sleep(0.02)
+            with self._lock:
+                out = bytes(self._buf).decode(errors="replace").strip()
         if out.upper().startswith(cmd.upper()):  # strip echo if ATE0 failed
             out = out[len(cmd):]
         return out.strip()
