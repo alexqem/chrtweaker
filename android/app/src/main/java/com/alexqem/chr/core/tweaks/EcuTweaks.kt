@@ -2,6 +2,7 @@ package com.alexqem.chr.core.tweaks
 
 import android.content.Context
 import android.util.Log
+import com.alexqem.chr.core.common.VehicleConstants
 import com.alexqem.chr.core.elm.ElmParser
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
@@ -172,6 +173,7 @@ object EcuTweaks {
         }
 
         var currentHeader: String? = null
+        var sessionOpen = false
         try {
             for (spec in switchSpecs) {
                 val rCmd = spec.readCmd ?: continue
@@ -179,15 +181,32 @@ object EcuTweaks {
                 if (currentHeader != ecuAddr) {
                     sendFn("ATSH $ecuAddr")
                     currentHeader = ecuAddr
+                    sessionOpen = false
                 }
-                val raw = runCatching { sendFn(rCmd).trim() }.getOrDefault("")
-                val byteHex = parseReadByte(rCmd, raw)
+                var raw = runCatching { sendFn(rCmd).trim() }.getOrDefault("")
+                var byteHex = parseReadByte(rCmd, raw)
+                var sessioned = false
+                if (byteHex == null && !sessionOpen) {
+                    // bare read missed: open the diagnostic session and retry once
+                    val sessionCmd = spec.sessionCmd?.takeIf { it.isNotBlank() }
+                        ?: VehicleConstants.SESSION_CMD_DEFAULT
+                    val sessRaw = runCatching { sendFn(sessionCmd).trim() }.getOrDefault("")
+                    if (sessRaw.uppercase(Locale.US).replace(" ", "").startsWith("50")) {
+                        sessionOpen = true
+                        raw = runCatching { sendFn(rCmd).trim() }.getOrDefault("")
+                        byteHex = parseReadByte(rCmd, raw)
+                        sessioned = true
+                    } else {
+                        logs.add("[$ts] SESSION MISS | ${spec.id} | $rCmd -> $sessRaw")
+                    }
+                }
                 if (byteHex != null) {
                     val onByte = spec.writeOnCmd.takeLast(2).uppercase(Locale.US)
                     val isOn = byteHex == onByte
                     supported[spec.id] = true
                     states[spec.id] = isOn
-                    logs.add("[$ts] READ | ${spec.id} | $rCmd -> $byteHex (${if (isOn) "ON" else "OFF"})")
+                    val tag = if (sessioned) "READ+SESSION" else "READ"
+                    logs.add("[$ts] $tag | ${spec.id} | $rCmd -> $byteHex (${if (isOn) "ON" else "OFF"})")
                 } else {
                     supported[spec.id] = false
                     logs.add("[$ts] UNSUPPORTED | ${spec.id} | $rCmd -> $raw")
@@ -233,9 +252,7 @@ object EcuTweaks {
         repeat(2) { attempt ->
             try {
                 sendFn(header)
-                if (!spec.sessionCmd.isNullOrBlank()) {
-                    sendFn(spec.sessionCmd)
-                }
+                sendFn(spec.sessionCmd?.takeIf { it.isNotBlank() } ?: VehicleConstants.SESSION_CMD_DEFAULT)
                 val beforeVal = spec.readCmd?.let { rCmd ->
                     parseReadByte(rCmd, sendFn(rCmd).trim())
                 }

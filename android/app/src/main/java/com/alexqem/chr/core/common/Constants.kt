@@ -76,6 +76,11 @@ object VehicleConstants {
     const val TRANSMISSION = "CVT (K114)"
     const val PROTOCOL_HINT = "ISO 15765-4 CAN 11/500 (id '6')"
 
+    // Toyota proprietary Mode 21 (21xx/3B) answers only inside a diagnostic
+    // session (NGX10 field evidence: 7C0/7C4 reply after "1001", silent without).
+    // The session times out on its own once requests stop.
+    const val SESSION_CMD_DEFAULT = "1001"
+
     // Operational Thresholds
     const val COLD_START_MAX_COOLANT_C = 40.0
     const val WARMED_UP_MIN_COOLANT_C = 80.0

@@ -13,6 +13,25 @@ from typing import Callable, Optional
 
 from mycar.config import ASSETS_DIR
 
+# Toyota proprietary Mode 21 (21xx reads / 3B writes) answers only inside a
+# diagnostic session: NGX10 field evidence 2026-12-08 — Meter 7C0 / HVAC 7C4
+# reply physically after "1001" and stay silent without it
+# (docs/FD_FIELD_CHECK.md). Session times out on its own once requests stop;
+# no explicit close needed (and 3E00 keep-alive is rejected here anyway).
+DEFAULT_SESSION_CMD = "1001"
+_NEGATIVE_MARKERS = ("7F", "ERROR", "NO DATA", "UNABLE", "STOPPED", "CAN ERROR", "?")
+
+
+def _is_negative(reply: str | None) -> bool:
+    r = (reply or "").strip().upper()
+    return not r or any(m in r for m in _NEGATIVE_MARKERS)
+
+
+def _session_opened(reply: str | None) -> bool:
+    """Positive 1001 reply starts with 0x50 ('50 01 …' with spaces, '5001…' without)."""
+    r = (reply or "").strip().upper().replace(" ", "")
+    return r.startswith("50") and not r.startswith("7F")
+
 
 @dataclass(frozen=True)
 class TweakSpec:
@@ -110,19 +129,33 @@ def read_all_switches(
         return {"states": states, "supported": supported, "logs": [f"[{ts}] OFFLINE | no ELM connection"]}
 
     current_hdr = None
+    session_open = False
     try:
         for spec in switches:
             hdr = spec.ecu.replace("0x", "")
             if current_hdr != hdr:
                 elm_send_fn(f"ATSH {hdr}")
                 current_hdr = hdr
+                session_open = False
             raw = (elm_send_fn(spec.read_cmd) or "").strip()
             byte_hex = _parse_read_byte(spec.read_cmd, raw)
+            sessioned = False
+            if byte_hex is None and not session_open:
+                # bare read missed: open the diagnostic session and retry once
+                sess_raw = (elm_send_fn(spec.session_cmd or DEFAULT_SESSION_CMD) or "").strip()
+                if _session_opened(sess_raw):
+                    session_open = True
+                    raw = (elm_send_fn(spec.read_cmd) or "").strip()
+                    byte_hex = _parse_read_byte(spec.read_cmd, raw)
+                    sessioned = True
+                else:
+                    logs.append(f"[{ts}] SESSION MISS | {spec.id} | {spec.read_cmd} -> {sess_raw}")
             if byte_hex is not None:
                 is_on = byte_hex == spec.write_on_cmd[-2:].upper()
                 supported[spec.id] = True
                 states[spec.id] = is_on
-                logs.append(f"[{ts}] READ | {spec.id} | {spec.read_cmd} -> {byte_hex} ({'ON' if is_on else 'OFF'})")
+                tag = "READ+SESSION" if sessioned else "READ"
+                logs.append(f"[{ts}] {tag} | {spec.id} | {spec.read_cmd} -> {byte_hex} ({'ON' if is_on else 'OFF'})")
             else:
                 supported[spec.id] = False
                 logs.append(f"[{ts}] UNSUPPORTED | {spec.id} | {spec.read_cmd} -> {raw}")
@@ -174,15 +207,15 @@ def execute_tweak(
     for attempt in range(2):
         try:
             elm_send_fn(header_cmd)
-            if spec.session_cmd:
-                elm_send_fn(spec.session_cmd)
+            sess_raw = (elm_send_fn(spec.session_cmd or DEFAULT_SESSION_CMD) or "").strip()
             raw_resp = elm_send_fn(cmd).strip()
-            is_err = any(m in raw_resp.upper() for m in ("7F", "ERROR", "NO DATA", "UNABLE", "STOPPED", "?"))
+            is_err = _is_negative(raw_resp)
             ok = bool(raw_resp) and not is_err  # empty reply to a CAN write is a failure, not success
             if ok or attempt == 1:
+                sess_note = f" | SESSION: {sess_raw[:12]}" if _is_negative(sess_raw) else ""
                 log_line = (
                     f"[{ts}] {'OK' if ok else 'FAIL'} | {spec.protocol} | {header_cmd} | "
-                    f"TX: {cmd} | RX: {raw_resp}"
+                    f"TX: {cmd} | RX: {raw_resp}{sess_note}"
                 )
                 return {
                     "ok": ok,
