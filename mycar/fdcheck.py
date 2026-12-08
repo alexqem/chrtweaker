@@ -55,9 +55,12 @@ def _connect(port: str | None, carista: bool, log=print):
         if not addr:
             raise ElmError("BLE adapter not found (plug it into the DLC3 or set MYCAR_BLE_ADDRESS)")
         log(f"BLE adapter (Carista char, forced): {addr}")
-        return ElmBLE(addr, log=log, use_carista=True)
+        # init_car=False: fdcheck steps handle a silent bus themselves
+        # (matrix prints the ignition hint instead of failing the connect)
+        return ElmBLE(addr, log=log, use_carista=True, init_car=False)
     from mycar import connection
-    return connection.connect(port, False, log=log)
+
+    return connection.connect(port, False, log=log, elm_init_car=False)
 
 
 # ---------------- step 1: identity (works without the car) ----------------
@@ -79,6 +82,8 @@ def identity(conn, L) -> None:
 # ---------------- step 2: ATSH matrix (ignition ON) ----------------
 
 # rows: (label, cmds, index of the reply to classify, restore cmd or None)
+# INFO_ROWS are adapter-side checks (always DATA) — not physical-addressing evidence
+INFO_ROWS = {"baseline functional 7DF+010C", "protocol state (ATDPN/ATDP)"}
 MATRIX_ROWS = [
     ("baseline functional 7DF+010C", ("ATSH 7DF", "010C"), 1, None),
     ("protocol state (ATDPN/ATDP)", ("ATDPN", "ATDP"), 1, None),
@@ -121,7 +126,10 @@ def matrix(conn, L) -> list[tuple[str, str, str]]:
     except Exception:
         pass
 
-    physical_ok = [label for label, cls, _ in results if cls == "DATA" and label != "baseline functional 7DF+010C"]
+    physical_ok = [
+        label for label, cls, _ in results
+        if cls == "DATA" and label not in INFO_ROWS
+    ]
     L("-- verdict --")
     baseline = next((cls for label, cls, _ in results if label == "baseline functional 7DF+010C"), "SILENT")
     if baseline != "DATA":

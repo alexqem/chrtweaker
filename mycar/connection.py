@@ -27,7 +27,8 @@ def list_ports() -> list[str]:
     )
 
 
-def connect(port: str | None = None, simulate: bool = False, sim_time_scale: float = 1.0, log=print):
+def connect(port: str | None = None, simulate: bool = False, sim_time_scale: float = 1.0, log=print,
+            elm_init_car: bool = True):
     """Return a connection object (ElmBLE / RawELM / SimConnection).
 
     - port None      -> auto-detect: BLE address from .env, BLE scan, then serial
@@ -37,6 +38,8 @@ def connect(port: str | None = None, simulate: bool = False, sim_time_scale: flo
     - port "<bare BLE UUID>"        -> same as ble:<address>
     - simulate=True  -> offline simulator (no car needed); sim_time_scale
                         speeds up simulated dynamics (60.0 = 1 real s = 1 sim min)
+    - elm_init_car=False -> skip the "car answers 0100" probe after BLE init
+                        (adapter-only tools like fdcheck identity)
     """
     if simulate:
         from mycar.sim import SimConnection
@@ -47,17 +50,17 @@ def connect(port: str | None = None, simulate: bool = False, sim_time_scale: flo
         return RawELM(port)
 
     if port and port.startswith("ble:"):
-        return ElmBLE(port[4:], log=log)
+        return ElmBLE(port[4:], log=log, init_car=elm_init_car)
 
     if port and BLE_UUID_RE.match(port):
-        return ElmBLE(port, log=log)
+        return ElmBLE(port, log=log, init_car=elm_init_car)
 
     if port is None:
         # --- 0) known dongle address from .env (fast + deterministic) -----
         if config.BLE_ADDRESS:
             log(f"BLE adapter (from .env MYCAR_BLE_ADDRESS): {config.BLE_ADDRESS}")
             try:
-                return ElmBLE(config.BLE_ADDRESS, log=log)
+                return ElmBLE(config.BLE_ADDRESS, log=log, init_car=elm_init_car)
             except Exception as e:
                 log(f"  BLE connect failed ({e}) — scanning instead")
         # --- 1) BLE (the transport cheap clones actually serve well) ------
@@ -66,7 +69,7 @@ def connect(port: str | None = None, simulate: bool = False, sim_time_scale: flo
         if addr:
             log(f"BLE adapter found: {addr}")
             try:
-                return ElmBLE(addr, log=log)
+                return ElmBLE(addr, log=log, init_car=elm_init_car)
             except Exception as e:
                 log(f"  BLE connect failed ({e}) — trying serial")
         # --- 2) serial candidates (USB ELM327 etc.) ----------------------

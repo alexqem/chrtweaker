@@ -133,7 +133,8 @@ class ElmBLE(ElmBase):
 
     supports_physical_atsh = False  # conservative default; detected empirically (detect_physical_atsh)
 
-    def __init__(self, address: str, timeout: float = 3.0, log=print, use_carista: bool = False):
+    def __init__(self, address: str, timeout: float = 3.0, log=print, use_carista: bool = False,
+                 init_car: bool = True):
         from bleak import BleakClient
 
         self.address = address
@@ -166,7 +167,7 @@ class ElmBLE(ElmBase):
             raise ConnectionError(f"BLE connect to {address} failed: {last_err}")
 
         self._log(f"  BLE profile: {self.profile_name} (notify {self._notify_char[:8]}, write {self._write_char[:8]})")
-        self.init()  # same contract as RawELM: initialized on construction
+        self.init(car_check=init_car)  # same contract as RawELM: initialized on construction
 
     async def _sleep_async(self, s: float):
         await asyncio.sleep(s)
@@ -266,13 +267,18 @@ class ElmBLE(ElmBase):
             except Exception:
                 pass
 
-    def init(self):
-        """Shared gentle init, with per-AT logging (BLE latency is visible)."""
+    def init(self, car_check: bool = True):
+        """Shared gentle init, with per-AT logging (BLE latency is visible).
+
+        car_check=False skips the "car answers 0100" probe — for adapter-only
+        work (fdcheck identity) where the car may be off.
+        """
         from mycar.elm import INIT_SEQUENCE
         for at, w in INIT_SEQUENCE:
             r = self.send(at, w)
             self._log(f"  elm init {at} -> {r[:40]!r}")
-        super().init_probe()
+        if car_check:
+            super().init_probe()
 
     def alive(self) -> bool:
         return self._connected
