@@ -1,8 +1,20 @@
 """BLE ELM327 driver (bleak) — the transport iOS OBD-приложение uses on iOS.
 
-Cheap clones have a broken macOS SPP profile but a perfectly healthy BLE
-side (service 0000fff0, fff1 = notify/write, fff2 = write when present). This class
-wraps bleak with a synchronous, RawELM-compatible interface so capture.py
+There is no single "ELM327 BLE" GATT profile: Vgate alone shipped several
+layouts across firmware revisions, and clones add more. So the driver binds
+a *known profile table* in priority order and only then falls back to a
+generic writable+notifiable pair:
+
+  1. Vgate "IOS-Vlink"  18F0 / 2AF0 notify / 2AF1 write   (vLinker FD+/MS/MC+, iCar Pro BLE)
+  2. classic clone      FFF0 / FFF1 notify / FFF2 write   (older ELM327 clones)
+  3. Vgate/Carista UART E7810A71-… / BEF8D6C9-… dual-role (one char writes+notifies)
+
+The vLinker FD+ advertises profiles 1 and 3 at once; profile 1 is the default,
+`ElmBLE(..., use_carista=True)` forces profile 3 (field diagnostic: the two
+characteristics can take different firmware paths inside the adapter).
+
+Cheap clones have a broken macOS SPP profile but a healthy BLE side. This
+class wraps bleak with a synchronous, RawELM-compatible interface so capture.py
 works over either transport. The query layer is shared (mycar/elm.py
 ElmBase); only the transport plumbing below is BLE-specific.
 
@@ -14,11 +26,44 @@ import asyncio
 import threading
 import time
 
-from mycar.elm import ElmBase, ElmError, PROMPT  # noqa: F401  (re-export for connection.py)
+from mycar.elm import ElmBase, ElmError, NEGATIVE_MARKERS, PROMPT  # noqa: F401 (re-export for connection.py)
 
-NOTIFY_CHAR = "0000fff1-0000-1000-8000-00805f9b34fb"
-WRITE_CHAR = "0000fff2-0000-1000-8000-00805f9b34fb"
+# 128-bit UUID base for 16-bit GATT UUIDs (Bluetooth SIG)
+_UUID_BASE = "-0000-1000-8000-00805f9b34fb"
+
+
+def _u16(short: str) -> str:
+    return f"0000{short}{_UUID_BASE}"
+
+
+# (name, service, notify, write) — write == notify means one dual-role char
+PROFILE_VGATE = ("vgate-18f0", _u16("18f0"), _u16("2af0"), _u16("2af1"))
+PROFILE_CLONE = ("clone-fff0", _u16("fff0"), _u16("fff1"), _u16("fff2"))
+PROFILE_CARISTA = (
+    "vgate-carista",
+    "e7810a71-73ae-499d-8c15-faa9aef0c3f2",
+    "bef8d6c9-9c21-4c9e-b632-bd58c1009f9f",
+    "bef8d6c9-9c21-4c9e-b632-bd58c1009f9f",
+)
+PROFILES = (PROFILE_CARISTA, PROFILE_VGATE, PROFILE_CLONE)
+# legacy single constants (older imports/notes refer to the clone layout)
+NOTIFY_CHAR = PROFILE_CLONE[2]
+WRITE_CHAR = PROFILE_CLONE[3]
 WRITE_NOTIFY_CHAR = NOTIFY_CHAR  # backwards-compatible alias
+
+# services that can never be the ELM serial line
+_SKIP_SERVICE_PREFIXES = (_u16("1800"), _u16("1801"), _u16("180a"))
+
+# GATT Device Information service — readable without the car (adapter only)
+DEVINFO_SERVICE = _u16("180a")
+DEVINFO_CHARS = {
+    "2a24": "model",
+    "2a25": "serial",
+    "2a26": "fw_rev",
+    "2a27": "hw_rev",
+    "2a28": "sw_rev",
+    "2a29": "manufacturer",
+}
 
 
 def scan_ble(timeout: float = 6.0) -> str | None:
@@ -34,9 +79,9 @@ def scan_ble(timeout: float = 6.0) -> str | None:
         for addr, (d, adv) in found.items():
             name = (adv.local_name or d.name or "").upper()
             uuids = " ".join(str(u).lower() for u in adv.service_uuids)
-            if "fff0" in uuids or "18f0" in uuids:
-                # OBD/ELM-ish names preferred; an anonymous FFF0 advertiser is a fallback
-                score = 2 if ("OBD" in name or "ELM" in name) else 1
+            if any(frag in uuids for frag in ("fff0", "18f0", "e7810a71")):
+                # OBD/ELM-ish names preferred; an anonymous profile advertiser is a fallback
+                score = 2 if any(k in name for k in ("OBD", "ELM", "VLINKER", "VGATE", "V-LINK", "CAR")) else 1
                 if best is None or score > best[0]:
                     best = (score, addr)
         return best[1] if best else None
@@ -47,18 +92,56 @@ def scan_ble(timeout: float = 6.0) -> str | None:
         return None
 
 
+def _can_write(c) -> bool:
+    return bool({"write", "write-without-response"} & set(getattr(c, "properties", ())))
+
+
+def _can_notify(c) -> bool:
+    return bool({"notify", "indicate"} & set(getattr(c, "properties", ())))
+
+
+def pick_chars(services, prefer_carista: bool = False) -> tuple[str, str, str]:
+    """Bind the serial line: known profiles first, generic fallback last.
+
+    Returns (notify_uuid, write_uuid, profile_name). Raises ConnectionError
+    if nothing usable is found (services from bleak: .uuid, .characteristics,
+    characteristic .properties is a set of strings).
+    """
+    ordered = PROFILES if prefer_carista else tuple(p for p in PROFILES if p is not PROFILE_CARISTA) + (PROFILE_CARISTA,)
+    services = list(services)
+    for name, svc_u, notify_u, write_u in ordered:
+        for svc in services:
+            if str(svc.uuid).lower() != svc_u:
+                continue
+            chars = {str(c.uuid).lower(): c for c in getattr(svc, "characteristics", [])}
+            nc, wc = chars.get(notify_u), chars.get(write_u)
+            if nc is not None and wc is not None and _can_notify(nc) and _can_write(wc):
+                return notify_u, write_u, name
+    # generic fallback: first service with a writable + a notifiable characteristic
+    for svc in services:
+        if str(svc.uuid).lower().startswith(_SKIP_SERVICE_PREFIXES):
+            continue
+        wc = next((c for c in getattr(svc, "characteristics", []) if _can_write(c)), None)
+        nc = next((c for c in getattr(svc, "characteristics", []) if _can_notify(c)), None)
+        if wc is not None and nc is not None:
+            return str(nc.uuid).lower(), str(wc.uuid).lower(), f"generic:{str(svc.uuid).lower()[:8]}"
+    raise ConnectionError("no writable+notifiable BLE characteristics (not an ELM327 serial line?)")
+
+
 class ElmBLE(ElmBase):
     """Synchronous BLE ELM327 driver, same surface as RawELM."""
 
-    supports_physical_atsh = False  # clone firmware fake-OKs ATSH (stub)
+    supports_physical_atsh = False  # conservative default; detected empirically (detect_physical_atsh)
 
-    def __init__(self, address: str, timeout: float = 3.0, log=print):
+    def __init__(self, address: str, timeout: float = 3.0, log=print, use_carista: bool = False):
         from bleak import BleakClient
 
         self.address = address
         self.timeout = timeout
+        self.use_carista = use_carista
         self._notify_char = NOTIFY_CHAR
         self._write_char = NOTIFY_CHAR
+        self.profile_name = "?"
         self._buf = bytearray()
         self._lock = threading.Lock()
         self._connected = False
@@ -82,6 +165,7 @@ class ElmBLE(ElmBase):
         if not self._connected:
             raise ConnectionError(f"BLE connect to {address} failed: {last_err}")
 
+        self._log(f"  BLE profile: {self.profile_name} (notify {self._notify_char[:8]}, write {self._write_char[:8]})")
         self.init()  # same contract as RawELM: initialized on construction
 
     async def _sleep_async(self, s: float):
@@ -99,17 +183,8 @@ class ElmBLE(ElmBase):
                 self._buf.extend(data)
 
         await self._client.connect()
-        # Discover FFF2 write characteristic if present (vLinker FD+ / dual-char ELM)
-        notify_uuid = NOTIFY_CHAR
-        write_uuid = NOTIFY_CHAR
-        for service in getattr(self._client, "services", []) or []:
-            chars = {str(c.uuid).lower(): c for c in getattr(service, "characteristics", [])}
-            if WRITE_CHAR in chars and NOTIFY_CHAR in chars:
-                notify_uuid = NOTIFY_CHAR
-                write_uuid = WRITE_CHAR
-                break
-        self._notify_char = notify_uuid
-        self._write_char = write_uuid
+        self._notify_char, self._write_char, self.profile_name = pick_chars(
+            self._client.services, prefer_carista=self.use_carista)
         await self._client.start_notify(self._notify_char, on_notify)
         self._connected = True
 
@@ -143,6 +218,54 @@ class ElmBLE(ElmBase):
             out = out[len(cmd):]
         return out.strip()
 
+    def gatt_device_info(self) -> dict[str, str]:
+        """Device Information service (180A): model/fw/manufacturer — no car needed."""
+        if not self._connected:
+            return {}
+
+        async def _read():
+            out: dict[str, str] = {}
+            for svc in getattr(self._client, "services", []) or []:
+                if str(svc.uuid).lower() != DEVINFO_SERVICE:
+                    continue
+                for c in getattr(svc, "characteristics", []):
+                    key = DEVINFO_CHARS.get(str(c.uuid).lower()[4:8])
+                    if key and "read" in c.properties:
+                        try:
+                            raw = await self._client.read_gatt_char(c)
+                            out[key] = raw.decode(errors="replace").strip("\x00 ")
+                        except Exception:
+                            pass
+            return out
+
+        try:
+            return self._run(_read())
+        except Exception:
+            return {}
+
+    def detect_physical_atsh(self) -> bool | None:
+        """Empirical ATSH capability test (bitmasks lie, empirical wins).
+
+        Sends a physical-addressed 0100 (ATSH 7E0). Needs the car answering
+        functionally first (ignition ON) — call after init_probe succeeded.
+        Updates self.supports_physical_atsh and returns it; None = test skipped.
+        """
+        try:
+            self.send("ATSH 7E0")
+            r = self.send("0100")
+            ok = bool(r) and not any(m in r.upper() for m in NEGATIVE_MARKERS)
+            self.supports_physical_atsh = ok
+            self._log(f"  physical ATSH 7E0+0100 -> {'works' if ok else 'NO DATA (functional-only adapter mode?)'}")
+            return ok
+        except Exception as e:
+            self._log(f"  physical ATSH detection skipped: {e}")
+            return None
+        finally:
+            try:
+                self.send("ATSH 7DF")
+            except Exception:
+                pass
+
     def init(self):
         """Shared gentle init, with per-AT logging (BLE latency is visible)."""
         from mycar.elm import INIT_SEQUENCE
@@ -163,7 +286,7 @@ class ElmBLE(ElmBase):
 
     async def _shutdown_async(self):
         try:
-            await self._client.stop_notify(self._char)
+            await self._client.stop_notify(self._notify_char)
         except Exception:
             pass
         try:

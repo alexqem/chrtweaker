@@ -1,4 +1,4 @@
-"""CLI: python -m mycar {doctor|capture|analyze}"""
+"""CLI: python -m mycar {doctor|capture|analyze|fdcheck|dtc|probe|trend|db}"""
 
 import argparse
 
@@ -50,6 +50,13 @@ def main():
 
     tp = sub.add_parser("trend", help="cross-session LTFT / warm-up trends from logs/chr.db")
 
+    fp = sub.add_parser("fdcheck", help="adapter field diagnostics (read-only): identity, ATSH matrix, tweak readback")
+    fp.add_argument("steps", nargs="*", choices=("identity", "matrix", "tweaks"),
+                    help="subset to run (default: all three)")
+    fp.add_argument("--port", help="adapter (default: auto BLE)")
+    fp.add_argument("--carista", action="store_true",
+                    help="force the Vgate/Carista BLE characteristic (E7810A71/BEF8D6C9)")
+
     args = ap.parse_args()
 
     if args.cmd == "doctor":
@@ -91,6 +98,10 @@ def main():
         run_dtc(args)
     elif args.cmd == "probe":
         run_probe(args)
+    elif args.cmd == "fdcheck":
+        from mycar import fdcheck
+        steps = [s for s in fdcheck.STEPS if s in args.steps] or list(fdcheck.STEPS)
+        fdcheck.run(steps, args.port, args.carista)
     elif args.cmd == "trend":
         from mycar import db
         print(db.trend())

@@ -97,6 +97,22 @@ def save_session(csv_path, meta_path, meta, aborted, log):
         log(f"⚠ DB mirror skipped: {e}")
 
 
+def _physical_atsh_ok(conn, log=print) -> bool:
+    """Empirical ATSH capability (bitmasks lie, empirical wins).
+
+    BLE adapters get a live physical-addressed 0100 test (needs the car
+    answering functionally, which capture guarantees by now); other
+    transports keep their class-level flag (USB/WiFi: True).
+    """
+    det = getattr(conn, "detect_physical_atsh", None)
+    if det is not None and not getattr(conn, "supports_physical_atsh", False):
+        try:
+            det()
+        except Exception as e:
+            log(f"  [capability] physical ATSH detection skipped: {e}")
+    return bool(getattr(conn, "supports_physical_atsh", False))
+
+
 def capture(port: str | None, simulate: bool, max_minutes: float, sim_time_scale: float = 1.0,
             dashboard: bool = True, dashboard_port: int = config.DASHBOARD_PORT,
             multi: bool = True, hold: bool = False, tail_s: float | None = None, log=print) -> str:
@@ -161,9 +177,10 @@ def capture(port: str | None, simulate: bool, max_minutes: float, sim_time_scale
         except Exception as e:
             log(f"  car id skipped: {e}")
 
+        physical = _physical_atsh_ok(conn, log)
         ecu_versions = toyota.probe_ecu_versions(
             conn,
-            physical=bool(getattr(conn, "supports_physical_atsh", False)),
+            physical=physical,
             hybrid=bool(config.PROFILE.get("hybrid_probe", False)),
         )
         for hdr, ver in ecu_versions.items():
@@ -171,7 +188,7 @@ def capture(port: str | None, simulate: bool, max_minutes: float, sim_time_scale
 
         ext_caps = toyota.probe_extended_capabilities(
             conn,
-            physical=bool(getattr(conn, "supports_physical_atsh", False)),
+            physical=physical,
             hybrid=bool(config.PROFILE.get("hybrid_probe", False)),
         )
         if ext_caps:

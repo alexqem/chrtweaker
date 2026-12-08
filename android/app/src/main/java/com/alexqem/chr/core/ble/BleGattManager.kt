@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
 import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
+import android.bluetooth.BluetoothGattService
 import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.os.Build
@@ -23,6 +24,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.ByteArrayOutputStream
+import java.util.UUID
 
 @SuppressLint("MissingPermission")
 class BleGattManager(
@@ -115,22 +117,31 @@ class BleGattManager(
     }
 
     internal fun findObdCharacteristics(g: BluetoothGatt): Pair<BluetoothGattCharacteristic?, BluetoothGattCharacteristic?> {
+        // Known GATT profiles in priority order; the generic fallback is last so a
+        // known pair always wins when an adapter (e.g. vLinker FD+) exposes several.
         // 1. Exact FFF0 / FFF2 (write) + FFF1 (notify)
         g.getService(BleConstants.SERVICE_UUID)?.let { svc ->
-            val fff1 = svc.getCharacteristic(BleConstants.CHAR_UUID)
-            val fff2 = svc.getCharacteristic(BleConstants.WRITE_CHAR_UUID)
-            val writable = fff2?.takeIf { isWritable(it) }
-                ?: svc.characteristics.firstOrNull { isWritable(it) && it != fff1 }
-                ?: fff1?.takeIf { isWritable(it) }
-            val notifiable = fff1?.takeIf { isNotifiable(it) } ?: svc.characteristics.firstOrNull { isNotifiable(it) }
-            if (writable != null && notifiable != null) return writable to notifiable
+            val pair = bindKnownPair(svc, BleConstants.CHAR_UUID, BleConstants.WRITE_CHAR_UUID)
+            if (pair != null) return pair
+        }
+        // 2. Vgate "IOS-Vlink" 18F0 / 2AF0 (notify) / 2AF1 (write) — vLinker FD+/MS/MC+, iCar Pro
+        g.getService(BleConstants.VGATE_SERVICE_UUID)?.let { svc ->
+            val pair = bindKnownPair(svc, BleConstants.VGATE_NOTIFY_UUID, BleConstants.VGATE_WRITE_UUID)
+            if (pair != null) return pair
+        }
+        // 3. Vgate/Carista transparent UART — one dual-role characteristic
+        g.getService(BleConstants.CARISTA_SERVICE_UUID)?.let { svc ->
+            svc.getCharacteristic(BleConstants.CARISTA_CHAR_UUID)?.let { ch ->
+                if (isWritable(ch) && isNotifiable(ch)) return ch to ch
+            }
         }
 
-        // 2. Fallback: any custom service (skip 1800 Generic Access / 1801 Generic Attribute)
+        // 4. Fallback: any custom service (skip Generic Access/Attribute and Device Information)
         for (svc in g.services) {
             val uuidStr = svc.uuid.toString().lowercase()
             if (uuidStr.startsWith(BleConstants.GENERIC_ACCESS_PREFIX) ||
-                uuidStr.startsWith(BleConstants.GENERIC_ATTRIBUTE_PREFIX)
+                uuidStr.startsWith(BleConstants.GENERIC_ATTRIBUTE_PREFIX) ||
+                uuidStr.startsWith(BleConstants.DEVICE_INFO_PREFIX)
             ) continue
             val writable = svc.characteristics.firstOrNull { isWritable(it) }
             val notifiable = svc.characteristics.firstOrNull { isNotifiable(it) }
@@ -139,6 +150,16 @@ class BleGattManager(
             }
         }
         return null to null
+    }
+
+    private fun bindKnownPair(
+        svc: BluetoothGattService,
+        notifyUuid: UUID,
+        writeUuid: UUID
+    ): Pair<BluetoothGattCharacteristic, BluetoothGattCharacteristic>? {
+        val notify = svc.getCharacteristic(notifyUuid)?.takeIf { isNotifiable(it) }
+        val write = svc.getCharacteristic(writeUuid)?.takeIf { isWritable(it) }
+        return if (notify != null && write != null) write to notify else null
     }
 
     private fun isWritable(c: BluetoothGattCharacteristic): Boolean =
