@@ -64,6 +64,7 @@ python -m mycar dtc                         # чтение и расшифров
 | Веб-дашборд, телеметрия, структура проекта | [docs/DASHBOARD_AND_TELEMETRY.md](docs/DASHBOARD_AND_TELEMETRY.md) |
 | Настройки ECU (`ECU Tweaks`) и выбор адаптера | [docs/ECU_TWEAKS.md](docs/ECU_TWEAKS.md) |
 | Полевая диагностика адаптера (vLinker FD+): `fdcheck` | [docs/FD_FIELD_CHECK.md](docs/FD_FIELD_CHECK.md) |
+| Эмпирическая карта CAN-сегмента NGX10 (твики в Meter/HVAC) | [docs/NGX10_ECU_MAP.md](docs/NGX10_ECU_MAP.md) |
 | Сборка Android APK и App Bundle | [docs/ANDROID_BUILD.md](docs/ANDROID_BUILD.md) |
 | Паспорт авто и двигателя (NGX10, 8NR-FTS) | [docs/01-car-and-engine-ngx10.md](docs/01-car-and-engine-ngx10.md) |
 | Mode-01 PID и формулы SAE J1979 | [docs/02-obd-pids-mode01.md](docs/02-obd-pids-mode01.md) |

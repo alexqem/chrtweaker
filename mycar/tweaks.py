@@ -212,10 +212,16 @@ def execute_tweak(
             is_err = _is_negative(raw_resp)
             ok = bool(raw_resp) and not is_err  # empty reply to a CAN write is a failure, not success
             if ok or attempt == 1:
+                readback = None
+                if ok and spec.read_cmd:
+                    # read-after-write: show the ECU's actual state (bitmasks lie)
+                    rb_raw = (elm_send_fn(spec.read_cmd) or "").strip()
+                    readback = _parse_read_byte(spec.read_cmd, rb_raw)
                 sess_note = f" | SESSION: {sess_raw[:12]}" if _is_negative(sess_raw) else ""
+                rb_note = f" | READBACK: {readback}" if readback else ""
                 log_line = (
                     f"[{ts}] {'OK' if ok else 'FAIL'} | {spec.protocol} | {header_cmd} | "
-                    f"TX: {cmd} | RX: {raw_resp}{sess_note}"
+                    f"TX: {cmd} | RX: {raw_resp}{rb_note}{sess_note}"
                 )
                 return {
                     "ok": ok,
