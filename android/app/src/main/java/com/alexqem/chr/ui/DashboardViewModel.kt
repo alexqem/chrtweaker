@@ -11,6 +11,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.alexqem.chr.ChrApp
 import com.alexqem.chr.R
+import com.alexqem.chr.core.ble.AdapterTransport
 import com.alexqem.chr.core.ble.BleScanner
 import com.alexqem.chr.core.ble.DiscoveredBleDevice
 import com.alexqem.chr.core.database.LtftTrendCalculator
@@ -149,10 +150,13 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
         val savedAddr = prefs.getString("last_device_addr", null)
         val savedName = prefs.getString("last_device_name", null)
+        val savedTransportName = prefs.getString("last_device_transport", AdapterTransport.BLE.name)
+        val savedTransport = runCatching { AdapterTransport.valueOf(savedTransportName ?: AdapterTransport.BLE.name) }
+            .getOrDefault(AdapterTransport.BLE)
         if (!savedAddr.isNullOrBlank() && !savedName.isNullOrBlank()) {
             val dev = bluetoothManager?.adapter?.getRemoteDevice(savedAddr)
             if (dev != null) {
-                _selectedDevice.value = DiscoveredBleDevice(dev, savedName, savedAddr, 0, 2)
+                _selectedDevice.value = DiscoveredBleDevice(dev, savedName, savedAddr, 0, 2, savedTransport)
             }
         }
     }
@@ -180,6 +184,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         prefs.edit()
             .putString("last_device_addr", device.address)
             .putString("last_device_name", device.name)
+            .putString("last_device_transport", device.transport.name)
             .apply()
     }
 
@@ -216,7 +221,8 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         loggingServiceRef?.get()?.startLogging(
             deviceAddress = _selectedDevice.value?.address,
             useSimulator = _useSimulator.value,
-            profileId = _selectedProfileId.value
+            profileId = _selectedProfileId.value,
+            transport = _selectedDevice.value?.transport ?: AdapterTransport.BLE
         )
     }
 

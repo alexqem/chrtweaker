@@ -13,7 +13,9 @@ import android.os.Binder
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
+import com.alexqem.chr.core.ble.AdapterTransport
 import com.alexqem.chr.core.ble.BleGattManager
+import com.alexqem.chr.core.ble.BluetoothSppManager
 import com.alexqem.chr.core.common.ElmConstants
 import com.alexqem.chr.core.common.SessionConstants
 import com.alexqem.chr.core.common.VehicleConstants
@@ -138,7 +140,8 @@ class ObdLoggingService : Service() {
     fun startLogging(
         deviceAddress: String?,
         useSimulator: Boolean,
-        profileId: String = VehicleProfileRegistry.AUTO_PROFILE_ID
+        profileId: String = VehicleProfileRegistry.AUTO_PROFILE_ID,
+        transport: AdapterTransport = AdapterTransport.BLE
     ) {
         if (loggingJob?.isActive == true) return
 
@@ -146,7 +149,7 @@ class ObdLoggingService : Service() {
         startForeground(NOTIFICATION_ID, buildNotification("Starting OBD-II session..."))
 
         loggingJob = serviceScope.launch {
-            runCaptureSession(deviceAddress, useSimulator, profileId)
+            runCaptureSession(deviceAddress, useSimulator, profileId, transport)
         }
     }
 
@@ -155,25 +158,41 @@ class ObdLoggingService : Service() {
     }
 
     @SuppressLint("MissingPermission")
-    private suspend fun openBleConnection(deviceAddress: String?): Pair<BleGattManager, String?> {
+    private suspend fun openAdapterConnection(
+        deviceAddress: String?,
+        transport: AdapterTransport
+    ): Triple<ElmConnection, String?, String> {
         val bluetoothManager = getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
         val adapter = bluetoothManager.adapter ?: throw IllegalStateException("Bluetooth not available")
         val device = if (!deviceAddress.isNullOrBlank()) {
             adapter.getRemoteDevice(deviceAddress)
         } else {
-            throw IllegalArgumentException("No BLE device address provided")
+            throw IllegalArgumentException("No Bluetooth device address provided")
         }
-        val gattManager = BleGattManager(this@ObdLoggingService, device)
-        if (!gattManager.connect()) {
-            throw IllegalStateException("Failed to connect to BLE adapter $deviceAddress")
+        val devName = runCatching { device.name }.getOrNull()
+        return when (transport) {
+            AdapterTransport.BLE -> {
+                val gattManager = BleGattManager(this@ObdLoggingService, device)
+                if (!gattManager.connect()) {
+                    throw IllegalStateException("Failed to connect to BLE adapter $deviceAddress")
+                }
+                Triple(gattManager, devName, gattManager.boundProfileName)
+            }
+            AdapterTransport.CLASSIC_SPP -> {
+                val sppManager = BluetoothSppManager(adapter, device)
+                if (!sppManager.connect()) {
+                    throw IllegalStateException("Failed to connect to Bluetooth SPP adapter $deviceAddress")
+                }
+                Triple(sppManager, devName, sppManager.boundProfileName)
+            }
         }
-        return gattManager to runCatching { device.name }.getOrNull()
     }
 
     private suspend fun runCaptureSession(
         deviceAddress: String?,
         useSimulator: Boolean,
-        requestedProfileId: String
+        requestedProfileId: String,
+        transport: AdapterTransport = AdapterTransport.BLE
     ) {
         var conn: ElmConnection? = null
         var csvWriter: BufferedWriter? = null
@@ -203,10 +222,10 @@ class ObdLoggingService : Service() {
             conn = if (useSimulator) {
                 SimElmConnection(timeScale = 1.0)
             } else {
-                val (gattManager, name) = openBleConnection(deviceAddress)
+                val (opened, name, boundProf) = openAdapterConnection(deviceAddress, transport)
                 deviceName = name
-                profileName = gattManager.boundProfileName
-                gattManager
+                profileName = boundProf
+                opened
             }
             activeConnection = conn
 
@@ -393,7 +412,7 @@ class ObdLoggingService : Service() {
                     activeConnection = null
                     delay(SessionConstants.RECONNECT_DELAY_MS)
 
-                    val (reconnected, _) = openBleConnection(deviceAddress)
+                    val (reconnected, _, _) = openAdapterConnection(deviceAddress, transport)
                     conn = reconnected
                     activeConnection = reconnected
                     ElmProtocol.initAdapter(reconnected)

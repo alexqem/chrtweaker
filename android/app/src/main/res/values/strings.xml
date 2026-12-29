@@ -30,10 +30,10 @@
     <string name="ctrl_sim">Симулятор</string>
     <string name="ctrl_sim_sub">Тест без машины (кривая 8NR-FTS)</string>
     <string name="ctrl_no_device">Адаптер не выбран</string>
-    <string name="ble_picker_title">Выбор OBD BLE-адаптера</string>
-    <string name="ble_include_all">Все BLE-устройства</string>
-    <string name="ble_scanning">Поиск 0xFFF0…</string>
-    <string name="ble_none_found">ELM327 BLE устройства пока не найдены.</string>
+    <string name="ble_picker_title">Выбор OBD-адаптера (BLE / BT)</string>
+    <string name="ble_include_all">Все устройства (BLE + BT)</string>
+    <string name="ble_scanning">Поиск BLE и сопряжённых BT…</string>
+    <string name="ble_none_found">ELM327 (BLE / BT SPP) устройства пока не найдены.</string>
     <string name="tweaks_full_access">Vgate vLinker FD+ / Симулятор: полный доступ ко всем ECU (0x750, 0x7C0, 0x7C4)</string>
     <string name="tweaks_limited">Ограниченный режим: подключён не Vgate vLinker FD+ BT4.0. Настройки Body ECU (0x750/0x7C0) скрыты, так как дешёвые ELM327 не поддерживают расширенную адресацию.</string>
     <string name="tweaks_log_empty">Команды и ответы ECU появятся здесь…</string>

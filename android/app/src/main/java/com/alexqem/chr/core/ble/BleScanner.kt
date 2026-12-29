@@ -10,20 +10,53 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 
+enum class AdapterTransport {
+    BLE,
+    CLASSIC_SPP
+}
+
 data class DiscoveredBleDevice(
     val device: BluetoothDevice,
     val name: String,
     val address: String,
     val rssi: Int,
-    val score: Int
+    val score: Int,
+    val transport: AdapterTransport = AdapterTransport.BLE
 )
 
 class BleScanner(
     private val bluetoothAdapter: BluetoothAdapter?
 ) {
     @SuppressLint("MissingPermission")
+    fun getPairedClassicDevices(includeAll: Boolean = false): List<DiscoveredBleDevice> {
+        val bonded = runCatching { bluetoothAdapter?.bondedDevices }.getOrNull().orEmpty()
+        return bonded.mapNotNull { dev ->
+            val addr = dev.address ?: return@mapNotNull null
+            val name = dev.name ?: "Paired BT"
+            val isObdNamed = BleConstants.ADAPTER_NAME_KEYWORDS.any { name.contains(it, ignoreCase = true) }
+            if (!isObdNamed && !includeAll) return@mapNotNull null
+            DiscoveredBleDevice(
+                device = dev,
+                name = name,
+                address = addr,
+                rssi = 0,
+                score = if (isObdNamed) 2 else 0,
+                transport = AdapterTransport.CLASSIC_SPP
+            )
+        }.sortedByDescending { it.score }
+    }
+
+    @SuppressLint("MissingPermission")
     fun scanDevices(includeAllBle: Boolean = false): Flow<List<DiscoveredBleDevice>> = callbackFlow {
         val found = mutableMapOf<String, DiscoveredBleDevice>()
+
+        // Seed list immediately with paired Classic Bluetooth SPP adapters
+        for (classic in getPairedClassicDevices(includeAll = includeAllBle)) {
+            found["${classic.address}_${classic.transport.name}"] = classic
+        }
+        if (found.isNotEmpty()) {
+            trySend(found.values.sortedWith(compareByDescending<DiscoveredBleDevice> { it.score }.thenBy { it.transport.ordinal }))
+        }
 
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
@@ -42,19 +75,22 @@ class BleScanner(
                         isTargetUuid -> 1
                         else -> 0
                     }
-                    found[addr] = DiscoveredBleDevice(
+                    found["${addr}_${AdapterTransport.BLE.name}"] = DiscoveredBleDevice(
                         device = dev,
                         name = name,
                         address = addr,
                         rssi = result.rssi,
-                        score = score
+                        score = score,
+                        transport = AdapterTransport.BLE
                     )
-                    trySend(found.values.sortedByDescending { it.score })
+                    trySend(found.values.sortedWith(compareByDescending<DiscoveredBleDevice> { it.score }.thenBy { it.transport.ordinal }))
                 }
             }
 
             override fun onScanFailed(errorCode: Int) {
-                close(IllegalStateException("BLE scan failed: error $errorCode"))
+                if (found.isEmpty()) {
+                    close(IllegalStateException("BLE scan failed: error $errorCode"))
+                }
             }
         }
 

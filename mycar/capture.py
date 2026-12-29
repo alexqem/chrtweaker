@@ -182,6 +182,21 @@ def capture(port: str | None, simulate: bool, max_minutes: float, sim_time_scale
             log(f"  car id skipped: {e}")
 
         physical = _physical_atsh_ok(conn, log)
+        adapter_ati = None
+        if simulate:
+            adapter_profile = "sim"
+            adapter_ati = "SIM"
+        else:
+            adapter_profile = getattr(conn, "profile_name", None) or "serial"
+            try:
+                adapter_ati = (conn.send("ATI") or "").strip() or None
+            except Exception:
+                adapter_ati = None
+        adapter_meta = {
+            "profile": adapter_profile,
+            "ati": adapter_ati,
+            "physical_atsh": physical,
+        }
         ecu_versions = toyota.probe_ecu_versions(
             conn,
             physical=physical,
@@ -204,6 +219,7 @@ def capture(port: str | None, simulate: bool, max_minutes: float, sim_time_scale
         meta = {
             "car": config.CAR,
             "profile": {"name": config.PROFILE_NAME, "label": config.PROFILE["label"]},
+            "adapter": adapter_meta,
             "car_id": car_id,
             "ecu_versions": ecu_versions,
             "extended_capabilities": ext_caps,
@@ -220,7 +236,7 @@ def capture(port: str | None, simulate: bool, max_minutes: float, sim_time_scale
             "warm_at_s": None,
         }
         if state:
-            state.set_meta(**{k: meta[k] for k in ("mode", "started_at", "start_coolant_c", "warm_at_s")})
+            state.set_meta(**{k: meta[k] for k in ("mode", "started_at", "start_coolant_c", "warm_at_s", "adapter")})
         log(f"Session mode: {mode}  (start coolant {first_coolant:.0f} °C)")
 
         started_at = time.monotonic()

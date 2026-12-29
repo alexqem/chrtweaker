@@ -306,6 +306,7 @@
     <h1 id="hdr-car">__PROFILE_LABEL__</h1>
     <span class="badge" id="mode">—</span>
     <span class="badge off" id="warmed">прогрев</span>
+    <span class="badge off" id="adapter" style="display:none"></span>
     <span class="spacer"></span>
     <span class="badge off" id="live"><span class="status-dot"></span><span id="live-tx">нет связи</span></span>
     <span class="badge" id="clock"></span>
@@ -659,6 +660,22 @@ function metaUpd(m) {
 
   const w = document.getElementById('warmed');
   if (m.warm_at_s != null) { w.textContent = `✔ прогрет ${mmss(m.warm_at_s)}`; w.className = 'badge on'; }
+
+  const ad = document.getElementById('adapter');
+  if (m.adapter && ad) {
+    const parts = [];
+    if (m.adapter.profile) parts.push(m.adapter.profile);
+    if (m.adapter.ati && m.adapter.ati !== 'SIM') parts.push(m.adapter.ati);
+    if (m.adapter.profile !== 'sim') {
+      parts.push(m.adapter.physical_atsh ? 'ATSH: OK' : 'ATSH: клон (7DF)');
+    }
+    ad.textContent = parts.join(' · ');
+    ad.style.display = parts.length ? '' : 'none';
+    ad.className = 'badge ' + (m.adapter.physical_atsh ? 'on' : 'off');
+    ad.title = m.adapter.physical_atsh
+      ? 'Адаптер поддерживает физическую адресацию (ATSH)'
+      : 'Только функциональный режим 7DF (стандартная телеметрия Mode 01)';
+  }
 
   const mode = document.getElementById('mode');
   if (m.finished) {

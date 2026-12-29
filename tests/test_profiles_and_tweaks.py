@@ -103,6 +103,21 @@ class ProfilesAndTweaksTest(unittest.TestCase):
         )
         self.assertIsNone(toyota._parse_ecu_ascii(None, "62", "F1", "90"))
 
+    def test_pids_loaded_from_shared_json_and_decoded(self) -> None:
+        from mycar import sensors
+
+        self.assertEqual(len(sensors.POLL), 16)
+        self.assertEqual(len(sensors.PID_SPECS), 17)
+        self.assertEqual(sensors.POLL[0], ("rpm", "0C", 2))
+        self.assertEqual(sensors.COOLANT_PID, "05")
+        self.assertAlmostEqual(sensors.decode("rpm", [0x0B, 0xB8]), 750.0)
+        self.assertAlmostEqual(sensors.decode("coolant", [0x7E]), 86.0)
+        self.assertAlmostEqual(sensors.decode("ltft", [0x6E]), -14.0625)
+        self.assertAlmostEqual(sensors.decode("fuel_status", [0x02, 0x00]), 2.0)
+        self.assertAlmostEqual(sensors.decode("voltage", [0x36, 0x4C]), 13.9)
+        self.assertAlmostEqual(sensors.decode("cvt_temp", [0x69, 0x00]), 65.0)
+        self.assertIsNone(sensors.decode("rpm", [0x0B]))
+
 
 if __name__ == "__main__":
     unittest.main()

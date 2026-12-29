@@ -30,10 +30,10 @@
     <string name="ctrl_sim">Simulator</string>
     <string name="ctrl_sim_sub">Test without car (8NR-FTS curve)</string>
     <string name="ctrl_no_device">No device selected</string>
-    <string name="ble_picker_title">Select OBD BLE Adapter</string>
-    <string name="ble_include_all">All BLE devices</string>
-    <string name="ble_scanning">Scanning for 0xFFF0…</string>
-    <string name="ble_none_found">No ELM327 BLE devices found yet.</string>
+    <string name="ble_picker_title">Select OBD Adapter (BLE / BT)</string>
+    <string name="ble_include_all">All devices (BLE + BT)</string>
+    <string name="ble_scanning">Scanning BLE &amp; paired BT…</string>
+    <string name="ble_none_found">No ELM327 (BLE / BT SPP) devices found yet.</string>
     <string name="tweaks_full_access">Vgate vLinker FD+ / Simulator: full access to all ECUs (0x750, 0x7C0, 0x7C4)</string>
     <string name="tweaks_limited">Limited mode: adapter is not Vgate vLinker FD+ BT4.0. Body ECU settings (0x750/0x7C0) are hidden because cheap ELM327 clones lack extended addressing.</string>
     <string name="tweaks_log_empty">ECU commands and responses will appear here…</string>

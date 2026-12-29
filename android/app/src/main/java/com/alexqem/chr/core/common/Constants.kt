@@ -26,6 +26,9 @@ object BleConstants {
     val NORDIC_NOTIFY_UUID: UUID = UUID.fromString("6e400003-b5a3-f393-e0a9-e50e24dcca9e")
     val NORDIC_WRITE_UUID: UUID = UUID.fromString("6e400002-b5a3-f393-e0a9-e50e24dcca9e")
 
+    // Classic Bluetooth Serial Port Profile (SPP) for legacy non-BLE ELM327 scanners
+    val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805f9b34fb")
+
     const val GENERIC_ACCESS_PREFIX = "00001800"
     const val GENERIC_ATTRIBUTE_PREFIX = "00001801"
     const val DEVICE_INFO_PREFIX = "0000180a"

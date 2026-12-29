@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.alexqem.chr.R
+import com.alexqem.chr.core.ble.AdapterTransport
 import com.alexqem.chr.core.common.VehicleConstants
 import com.alexqem.chr.core.database.SessionEntity
 import com.alexqem.chr.core.model.SensorSample
@@ -244,7 +245,10 @@ fun DashboardScreen(
             ControlPanel(
                 state = state,
                 useSimulator = useSimulator,
-                selectedDeviceName = selectedDevice?.name ?: stringResource(R.string.ctrl_no_device),
+                selectedDeviceName = selectedDevice?.let { dev ->
+                    val tag = if (dev.transport == AdapterTransport.CLASSIC_SPP) "BT SPP" else "BLE"
+                    "${dev.name} ($tag)"
+                } ?: stringResource(R.string.ctrl_no_device),
                 onToggleSimulator = { viewModel.setUseSimulator(it) },
                 onSelectDeviceClick = {
                     viewModel.startBleScan()
@@ -307,12 +311,18 @@ fun DashboardScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(dev.name, color = TextPrimary, fontWeight = FontWeight.SemiBold)
                                     Text(dev.address, color = TextSecondary, fontSize = 12.sp)
                                 }
-                                if (dev.score == 2) {
-                                    Badge(containerColor = OkGreen) { Text("OBD", color = BgDark) }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    val transportLabel = if (dev.transport == AdapterTransport.CLASSIC_SPP) "BT SPP" else "BLE"
+                                    Badge(containerColor = if (dev.transport == AdapterTransport.CLASSIC_SPP) WarnAmber else AccentBlue) {
+                                        Text(transportLabel, color = BgDark, fontSize = 12.sp)
+                                    }
+                                    if (dev.score >= 2) {
+                                        Badge(containerColor = OkGreen) { Text("OBD", color = BgDark, fontSize = 12.sp) }
+                                    }
                                 }
                             }
                         }
