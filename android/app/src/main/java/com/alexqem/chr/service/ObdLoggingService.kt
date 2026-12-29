@@ -1,5 +1,6 @@
 package com.alexqem.chr.service
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -9,7 +10,6 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
 import android.os.Binder
-import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
@@ -18,9 +18,9 @@ import com.alexqem.chr.core.common.ElmConstants
 import com.alexqem.chr.core.common.SessionConstants
 import com.alexqem.chr.core.common.VehicleConstants
 import com.alexqem.chr.core.database.ChrDatabase
-import com.alexqem.chr.core.database.SampleEntity
 import com.alexqem.chr.core.database.SessionEntity
 import com.alexqem.chr.core.elm.ElmConnection
+import com.alexqem.chr.core.elm.ElmException
 import com.alexqem.chr.core.elm.ElmProtocol
 import com.alexqem.chr.core.model.SensorSample
 import com.alexqem.chr.core.model.SessionMeta
@@ -30,6 +30,7 @@ import com.alexqem.chr.core.sim.SimElmConnection
 import com.alexqem.chr.core.storage.SessionFileManager
 import com.alexqem.chr.ui.MainActivity
 import com.google.gson.Gson
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -153,6 +154,22 @@ class ObdLoggingService : Service() {
         loggingJob?.cancel()
     }
 
+    @SuppressLint("MissingPermission")
+    private suspend fun openBleConnection(deviceAddress: String?): Pair<BleGattManager, String?> {
+        val bluetoothManager = getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
+        val adapter = bluetoothManager.adapter ?: throw IllegalStateException("Bluetooth not available")
+        val device = if (!deviceAddress.isNullOrBlank()) {
+            adapter.getRemoteDevice(deviceAddress)
+        } else {
+            throw IllegalArgumentException("No BLE device address provided")
+        }
+        val gattManager = BleGattManager(this@ObdLoggingService, device)
+        if (!gattManager.connect()) {
+            throw IllegalStateException("Failed to connect to BLE adapter $deviceAddress")
+        }
+        return gattManager to runCatching { device.name }.getOrNull()
+    }
+
     private suspend fun runCaptureSession(
         deviceAddress: String?,
         useSimulator: Boolean,
@@ -173,6 +190,7 @@ class ObdLoggingService : Service() {
         }
 
         try {
+            sampleHistoryForRate.clear()
             _sessionState.value = LiveSessionState(
                 isRunning = true,
                 isSim = useSimulator,
@@ -180,20 +198,14 @@ class ObdLoggingService : Service() {
             )
 
             // Step 1: Connection
+            var deviceName: String? = null
+            var profileName: String? = null
             conn = if (useSimulator) {
                 SimElmConnection(timeScale = 1.0)
             } else {
-                val bluetoothManager = getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
-                val adapter = bluetoothManager.adapter ?: throw IllegalStateException("Bluetooth not available")
-                val device = if (!deviceAddress.isNullOrBlank()) {
-                    adapter.getRemoteDevice(deviceAddress)
-                } else {
-                    throw IllegalArgumentException("No BLE device address provided")
-                }
-                val gattManager = BleGattManager(this@ObdLoggingService, device)
-                if (!gattManager.connect()) {
-                    throw IllegalStateException("Failed to connect to BLE adapter $deviceAddress")
-                }
+                val (gattManager, name) = openBleConnection(deviceAddress)
+                deviceName = name
+                profileName = gattManager.boundProfileName
                 gattManager
             }
             activeConnection = conn
@@ -203,19 +215,36 @@ class ObdLoggingService : Service() {
             ElmProtocol.initAdapter(conn)
 
             val atiResp = runCatching { conn.send("ATI", timeoutMs = ElmConstants.TIMEOUT_QUICK_MS) }.getOrNull()
-            val vtiResp = runCatching { conn.send("VTI", timeoutMs = ElmConstants.TIMEOUT_QUICK_MS) }.getOrNull()
-            val combinedInfo = listOfNotNull(atiResp, vtiResp).joinToString(" | ").trim()
-            val capable = combinedInfo.contains("STN", ignoreCase = true) ||
-                combinedInfo.contains("vLinker", ignoreCase = true) ||
-                combinedInfo.contains("Vgate", ignoreCase = true)
-            _sessionState.value = _sessionState.value.copy(
-                adapterInfo = combinedInfo.ifBlank { null },
-                isVLinkerCapable = capable
-            )
+            // Never blast non-AT VTI at cheap ELM327 v1.5 clones — only query VTI on Vgate/STN/v2.x adapters
+            val vtiResp = if (!useSimulator && ElmProtocol.shouldProbeVti(atiResp, deviceName, profileName)) {
+                runCatching { conn.send("VTI", timeoutMs = ElmConstants.TIMEOUT_QUICK_MS) }.getOrNull()
+            } else null
+
+            val combinedInfo = listOfNotNull(
+                profileName?.takeIf { it != "?" }?.let { "[$it]" },
+                atiResp?.takeIf { it.isNotBlank() },
+                vtiResp?.takeIf { it.isNotBlank() && !it.contains("?") }
+            ).joinToString(" | ").trim()
 
             // Step 3: Verify car answers
             _sessionState.value = _sessionState.value.copy(statusMessage = "Verifying car connection...")
             ElmProtocol.verifyCar(conn)
+
+            // Empirical physical-ATSH test (spares cheap clones from 50+ futile physical probes)
+            val physicalSupported = if (useSimulator) {
+                false
+            } else {
+                ElmProtocol.detectPhysicalAtsh(conn)
+            }
+            val capable = physicalSupported ||
+                combinedInfo.contains("STN", ignoreCase = true) ||
+                combinedInfo.contains("vLinker", ignoreCase = true) ||
+                combinedInfo.contains("Vgate", ignoreCase = true)
+
+            _sessionState.value = _sessionState.value.copy(
+                adapterInfo = combinedInfo.ifBlank { null },
+                isVLinkerCapable = capable
+            )
 
             // Step 4: Initial coolant probe to determine mode (cold <= 40°C or warm)
             var initialCoolant: Double? = null
@@ -240,7 +269,7 @@ class ObdLoggingService : Service() {
             val effectiveMode = if (activeProfile.coldStartAnalysis) mode else "warm"
             val capProbe = ElmProtocol.probeExtendedCapabilities(
                 conn = conn,
-                physicalSupported = capable && !useSimulator,
+                physicalSupported = physicalSupported && !useSimulator,
                 hybridProfile = activeProfile.hybridProbe
             )
             val customPidsMap = mutableMapOf(
@@ -294,18 +323,38 @@ class ObdLoggingService : Service() {
                 statusMessage = "Logging (${activeProfile.shortLabel} · $effectiveMode from ${initialCoolant ?: "—"}°C)"
             )
 
-            // Step 7: Sampling loop
+            // Step 7: Sampling loop (with soft BLE auto-reconnect for cheap clones)
             var sessionTs = 0.0
             var cvtAttempts = 0
             var cvtSupported = activeProfile.cvtProbe
             var cooldownAfterWarmStartTs: Double? = null
+            var multiEnabled = true
+            var multiFails = 0
+            var consecutiveFailures = 0
+            var reconnects = 0
 
             while (serviceScope.isActive) {
                 val loopStart = System.currentTimeMillis()
+                val activeConn = conn ?: break
 
-                // Poll sensors
-                val multiResult = ElmProtocol.queryMulti(conn, Sensors.POLL_LIST)
                 val sampleMap = HashMap<String, Double?>(Sensors.POLL_LIST.size)
+                var multiResult: Map<String, List<Int>>? = null
+                if (multiEnabled) {
+                    multiResult = try {
+                        ElmProtocol.queryMulti(activeConn, Sensors.POLL_LIST)
+                    } catch (_: ElmException) {
+                        null
+                    }
+                    if (multiResult != null) {
+                        multiFails = 0
+                        consecutiveFailures = 0
+                    } else {
+                        multiFails++
+                        if (multiFails >= 3) {
+                            multiEnabled = false
+                        }
+                    }
+                }
 
                 if (multiResult != null) {
                     for (spec in Sensors.POLL_LIST) {
@@ -314,9 +363,43 @@ class ObdLoggingService : Service() {
                     }
                 } else {
                     for (spec in Sensors.POLL_LIST) {
-                        val bytes = ElmProtocol.queryMode01(conn, spec.pidHex, spec.expectedBytes)
+                        val bytes = try {
+                            ElmProtocol.queryMode01(activeConn, spec.pidHex, spec.expectedBytes)
+                        } catch (_: ElmException) {
+                            null
+                        }
                         sampleMap[spec.name] = if (bytes != null) Sensors.decode(spec.name, bytes) else null
+                        if (bytes == null) {
+                            consecutiveFailures++
+                        } else {
+                            consecutiveFailures = 0
+                        }
+                        if (consecutiveFailures >= SessionConstants.MAX_CONSECUTIVE_FAILURES || !activeConn.isConnected()) {
+                            break
+                        }
                     }
+                }
+
+                val linkLost = !activeConn.isConnected() || consecutiveFailures >= SessionConstants.MAX_CONSECUTIVE_FAILURES
+                if (linkLost && !useSimulator) {
+                    reconnects++
+                    if (reconnects > SessionConstants.MAX_RECONNECTS) {
+                        throw ElmException("BLE connection kept dropping (gave up after ${SessionConstants.MAX_RECONNECTS} reconnects)")
+                    }
+                    _sessionState.value = _sessionState.value.copy(
+                        statusMessage = "Link dropped — reconnecting ($reconnects/${SessionConstants.MAX_RECONNECTS})..."
+                    )
+                    runCatching { activeConn.close() }
+                    activeConnection = null
+                    delay(SessionConstants.RECONNECT_DELAY_MS)
+
+                    val (reconnected, _) = openBleConnection(deviceAddress)
+                    conn = reconnected
+                    activeConnection = reconnected
+                    ElmProtocol.initAdapter(reconnected)
+                    ElmProtocol.verifyCar(reconnected)
+                    consecutiveFailures = 0
+                    continue
                 }
 
                 // CVT temperature probe
@@ -324,7 +407,11 @@ class ObdLoggingService : Service() {
                 var cvtRaw: String? = null
                 if (cvtSupported && cvtAttempts < SessionConstants.MAX_CVT_PROBE_ATTEMPTS) {
                     cvtAttempts++
-                    val cvtPair = ElmProtocol.probeCvt(conn)
+                    val cvtPair = try {
+                        ElmProtocol.probeCvt(activeConn)
+                    } catch (_: ElmException) {
+                        Pair(null, null)
+                    }
                     cvtTemp = cvtPair.first
                     cvtRaw = cvtPair.second
                     if (cvtPair.second == null && cvtAttempts >= SessionConstants.MAX_CVT_PROBE_ATTEMPTS) {
@@ -347,10 +434,10 @@ class ObdLoggingService : Service() {
                         sampleHistoryForRate.removeFirst()
                     }
                 }
-                val rate = if (sampleHistoryForRate.size >= 2) {
+                val rate = if (currentCoolant != null && sampleHistoryForRate.size >= 2) {
                     val old = sampleHistoryForRate.first()
                     val dtMinutes = (sessionTs - old.first) / 60.0
-                    if (dtMinutes >= SessionConstants.RATE_CALC_MIN_INTERVAL_MIN) (currentCoolant!! - old.second) / dtMinutes else null
+                    if (dtMinutes >= SessionConstants.RATE_CALC_MIN_INTERVAL_MIN) (currentCoolant - old.second) / dtMinutes else null
                 } else null
 
                 // Build unified sample
@@ -391,6 +478,8 @@ class ObdLoggingService : Service() {
                 if (sleepWait > 0) delay(sleepWait)
             }
 
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             abortReason = e.message ?: "Unknown error"
             _sessionState.value = _sessionState.value.copy(error = abortReason)

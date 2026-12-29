@@ -6,19 +6,98 @@ import com.alexqem.chr.core.model.CarIdentity
 import com.alexqem.chr.core.model.VehicleProfileRegistry
 import com.alexqem.chr.core.sensors.PidSpec
 import com.alexqem.chr.core.sensors.Sensors
+import kotlinx.coroutines.delay
+import java.util.Locale
 
 object ElmProtocol {
 
+    private val NON_HEX_REGEX = Regex("[^0-9A-F]")
+
     suspend fun initAdapter(conn: ElmConnection) {
         for ((cmd, waitMs) in ElmConstants.INIT_SEQUENCE) {
-            conn.send(cmd, settleWaitMs = waitMs)
+            val reply = conn.send(cmd, settleWaitMs = waitMs)
+            if (reply.contains("STOPPED", ignoreCase = true)) {
+                delay(250L)
+                conn.send(cmd, settleWaitMs = waitMs)
+            }
+            if (cmd == "ATE0") {
+                // Flush stubborn echo / leftover ATZ boot banner on cheap clones
+                runCatching { conn.send("ATE0", settleWaitMs = 150L, timeoutMs = ElmConstants.TIMEOUT_QUICK_MS) }
+            }
         }
     }
 
     suspend fun verifyCar(conn: ElmConnection) {
-        val reply = conn.send(ElmConstants.CMD_VERIFY_CAR, timeoutMs = ElmConstants.TIMEOUT_INIT_PROBE_MS)
-        if (reply.isBlank() || reply.contains("UNABLE", ignoreCase = true)) {
+        var reply = runCatching {
+            conn.send(ElmConstants.CMD_VERIFY_CAR, timeoutMs = ElmConstants.TIMEOUT_INIT_PROBE_MS)
+        }.getOrDefault("")
+        if (reply.isBlank() || reply.contains("STOPPED", ignoreCase = true)) {
+            delay(300L)
+            reply = conn.send(ElmConstants.CMD_VERIFY_CAR, timeoutMs = ElmConstants.TIMEOUT_INIT_PROBE_MS)
+        }
+        if (reply.isBlank() || reply.contains("UNABLE", ignoreCase = true) || ElmParser.isNegative(reply)) {
             throw ElmException("Adapter answered, but the car did not respond (0100 -> UNABLE). Turn ignition ON.")
+        }
+    }
+
+    fun shouldProbeVti(atiReply: String?, deviceName: String?, profileName: String?): Boolean {
+        val ati = (atiReply ?: "").lowercase(Locale.US)
+        val dev = (deviceName ?: "").lowercase(Locale.US)
+        val prof = (profileName ?: "").lowercase(Locale.US)
+        return ati.contains("v2.") ||
+            ati.contains("stn") ||
+            ati.contains("vlinker") ||
+            ati.contains("vgate") ||
+            dev.contains("vlinker") ||
+            dev.contains("vgate") ||
+            dev.contains("ios-vlink") ||
+            dev.contains("obdlink") ||
+            prof.startsWith("vgate")
+    }
+
+    /**
+     * Empirical ATSH physical-addressing check (bitmasks and 'OK' acks lie).
+     *
+     * 1) Stub detector: ATSH 7E8 + 0100. No ECU listens for requests on 0x7E8
+     *    (the ECM response ID). Cheap ELM327 clones fake-OK ATSH and still
+     *    broadcast on 7DF, returning '41 00 ...' — instantly proving ATSH is a stub.
+     * 2) Real target check: 7E0+0100 (standard ECM) or 7C0/7C4+1001 (Toyota TNGA
+     *    gateway where 7E0 is blocked but Meter/HVAC answer diagnostic session).
+     */
+    suspend fun detectPhysicalAtsh(conn: ElmConnection): Boolean {
+        return try {
+            conn.send("ATSH 7E8", timeoutMs = ElmConstants.TIMEOUT_QUICK_MS)
+            val stubReply = runCatching {
+                conn.send("0100", timeoutMs = ElmConstants.TIMEOUT_QUICK_MS)
+            }.getOrDefault("")
+            val stubCompact = stubReply.uppercase(Locale.US).replace(NON_HEX_REGEX, "")
+            if (stubCompact.contains("4100") && !ElmParser.isNegative(stubReply)) {
+                return false
+            }
+
+            conn.send("ATSH 7E0", timeoutMs = ElmConstants.TIMEOUT_QUICK_MS)
+            val r7e0 = runCatching {
+                conn.send("0100", timeoutMs = ElmConstants.TIMEOUT_QUICK_MS)
+            }.getOrDefault("")
+            if (!ElmParser.isNegative(r7e0) && r7e0.uppercase(Locale.US).contains("41")) {
+                return true
+            }
+
+            for (hdr in listOf("7C0", "7C4")) {
+                conn.send("ATSH $hdr", timeoutMs = ElmConstants.TIMEOUT_QUICK_MS)
+                val rSess = runCatching {
+                    conn.send("1001", timeoutMs = ElmConstants.TIMEOUT_QUICK_MS)
+                }.getOrDefault("")
+                val sessCompact = rSess.uppercase(Locale.US).replace(NON_HEX_REGEX, "")
+                if (!ElmParser.isNegative(rSess) && sessCompact.startsWith("50")) {
+                    return true
+                }
+            }
+            false
+        } catch (_: Exception) {
+            false
+        } finally {
+            runCatching { conn.send("ATSH 7DF", timeoutMs = ElmConstants.TIMEOUT_QUICK_MS) }
         }
     }
 
@@ -93,16 +172,16 @@ object ElmProtocol {
 
     fun parseEcuAsciiReply(raw: String?, vararg headerBytes: String): String? {
         if (raw.isNullOrBlank() || ElmParser.isNegative(raw)) return null
-        val tokens = ElmParser.tokenize(raw).map { it.uppercase(java.util.Locale.US) }
+        val tokens = ElmParser.tokenize(raw).map { it.uppercase(Locale.US) }
         val hLen = headerBytes.size
         var matchIdx = -1
         for (i in 0..(tokens.size - hLen)) {
-            if ((0 until hLen).all { k -> tokens[i + k] == headerBytes[k].uppercase(java.util.Locale.US) }) {
+            if ((0 until hLen).all { k -> tokens[i + k] == headerBytes[k].uppercase(Locale.US) }) {
                 matchIdx = i + hLen
                 break
             }
         }
-        val compact = headerBytes.joinToString("").uppercase(java.util.Locale.US)
+        val compact = headerBytes.joinToString("").uppercase(Locale.US)
         if (matchIdx == -1) {
             val cIdx = tokens.indexOfFirst { it == compact }
             if (cIdx != -1) matchIdx = cIdx + 1
@@ -245,7 +324,7 @@ object ElmProtocol {
         } catch (_: Exception) {
             return CarIdentity()
         } finally {
-            conn.send(ElmConstants.CMD_HEADERS_OFF, settleWaitMs = ElmConstants.DELAY_HEADER_SETTLE_MS)
+            runCatching { conn.send(ElmConstants.CMD_HEADERS_OFF, settleWaitMs = ElmConstants.DELAY_HEADER_SETTLE_MS) }
         }
     }
 
@@ -263,19 +342,34 @@ object ElmProtocol {
             }
         } catch (_: Exception) {
         } finally {
-            conn.send(ElmConstants.CMD_HEADERS_OFF, settleWaitMs = ElmConstants.DELAY_HEADER_SETTLE_MS)
+            runCatching { conn.send(ElmConstants.CMD_HEADERS_OFF, settleWaitMs = ElmConstants.DELAY_HEADER_SETTLE_MS) }
         }
         return result
     }
 
-    private fun parseIsoTpText(raw: String, marker: String): String? {
+    internal fun parseIsoTpText(raw: String, marker: String): String? {
+        if (raw.isBlank() || ElmParser.isNegative(raw)) return null
+        val markerUpper = marker.uppercase(Locale.US)
+        val m0 = if (markerUpper.length >= 4) markerUpper.substring(0, 2) else null
+        val m1 = if (markerUpper.length >= 4) markerUpper.substring(2, 4) else null
+
         val lines = raw.lines().map { it.trim() }.filter { it.isNotBlank() }
         val asciiBytes = mutableListOf<Byte>()
         for (line in lines) {
-            val tokens = ElmParser.tokenize(line)
-            if (tokens.size < 4) continue
-            val idx = tokens.indexOfFirst { it.equals(marker, ignoreCase = true) }
-            val start = if (idx != -1) idx + 2 else 3
+            val tokens = ElmParser.tokenize(line).map { it.uppercase(Locale.US) }
+            if (tokens.size < 3) continue
+            val compactIdx = tokens.indexOfFirst { it == markerUpper }
+            val splitIdx = if (m0 != null && m1 != null) {
+                (0 until tokens.size - 1).firstOrNull { tokens[it] == m0 && tokens[it + 1] == m1 } ?: -1
+            } else -1
+
+            // Skip marker + count/instance byte (e.g. "49 02 01" or "4902 01")
+            val start = when {
+                splitIdx != -1 -> splitIdx + 3
+                compactIdx != -1 -> compactIdx + 2
+                tokens[0].length == 3 && tokens[1].length == 2 -> 2 // consecutive frame: "7E8 21 <data...>"
+                else -> 1
+            }
             for (k in start until tokens.size) {
                 val b = tokens[k].toIntOrNull(16) ?: continue
                 if (b in 0x20..0x7E) {
@@ -313,7 +407,7 @@ object ElmProtocol {
                 val d2 = b0 and 0x0F
                 val d3 = (b1 shr 4) and 0x0F
                 val d4 = b1 and 0x0F
-                codes.add(String.format(java.util.Locale.US, "%c%d%X%X%X", prefixChar, d1, d2, d3, d4))
+                codes.add(String.format(Locale.US, "%c%d%X%X%X", prefixChar, d1, d2, d3, d4))
             }
         }
         return codes.distinct()

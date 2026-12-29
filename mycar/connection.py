@@ -1,9 +1,9 @@
 """Connection factory: BLE ELM327 (preferred) or raw serial, or simulator.
 
 Cheap clones have a broken macOS SPP profile — macOS connects the RFCOMM
-channel and the dongle then stops serving anyone. iOS OBD-приложение on iOS uses
-the BLE side (service 0000fff0), which is rock solid. So: BLE first, raw
-serial only if a --port is explicitly given, socket:// for WiFi adapters.
+channel and the dongle then stops serving anyone. The BLE side (FFF0/FFE0/18F0)
+is rock solid. So: BLE first, raw serial only if a --port is explicitly given
+or no BLE adapter is found, socket:// for WiFi adapters.
 """
 
 import glob
@@ -27,11 +27,16 @@ def list_ports() -> list[str]:
     )
 
 
-def connect(port: str | None = None, simulate: bool = False, sim_time_scale: float = 1.0, log=print,
-            elm_init_car: bool = True):
+def connect(
+    port: str | None = None,
+    simulate: bool = False,
+    sim_time_scale: float = 1.0,
+    log=print,
+    elm_init_car: bool = True,
+):
     """Return a connection object (ElmBLE / RawELM / SimConnection).
 
-    - port None      -> auto-detect: BLE address from .env, BLE scan, then serial
+    - port None      -> auto-detect: BLE address from .env (fast failover), BLE scan, then serial
     - port "/dev/cu.*"              -> raw serial (USB ELM327)
     - port "socket://<ip>:35000"    -> WiFi ELM327
     - port "ble:<address>"          -> explicit BLE address
@@ -47,7 +52,7 @@ def connect(port: str | None = None, simulate: bool = False, sim_time_scale: flo
 
     if port and port.startswith("socket://"):
         from mycar.elm import RawELM
-        return RawELM(port)
+        return RawELM(port, init_car=elm_init_car, log=log)
 
     if port and port.startswith("ble:"):
         return ElmBLE(port[4:], log=log, init_car=elm_init_car)
@@ -56,14 +61,20 @@ def connect(port: str | None = None, simulate: bool = False, sim_time_scale: flo
         return ElmBLE(port, log=log, init_car=elm_init_car)
 
     if port is None:
-        # --- 0) known dongle address from .env (fast + deterministic) -----
+        # --- 0) known dongle address from .env (fast failover if swapped) ---
         if config.BLE_ADDRESS:
             log(f"BLE adapter (from .env MYCAR_BLE_ADDRESS): {config.BLE_ADDRESS}")
             try:
-                return ElmBLE(config.BLE_ADDRESS, log=log, init_car=elm_init_car)
+                return ElmBLE(
+                    config.BLE_ADDRESS,
+                    log=log,
+                    init_car=elm_init_car,
+                    connect_attempts=1,
+                    connect_timeout=6.0,
+                )
             except Exception as e:
                 log(f"  BLE connect failed ({e}) — scanning instead")
-        # --- 1) BLE (the transport cheap clones actually serve well) ------
+        # --- 1) BLE auto-scan (clones FFF0/FFE0, Vgate 18F0, Carista, named OBD) ---
         log("scanning BLE for OBD adapter…")
         addr = scan_ble(timeout=6.0)
         if addr:
@@ -76,20 +87,22 @@ def connect(port: str | None = None, simulate: bool = False, sim_time_scale: flo
         port = _serial_pick()
         if port is None:
             raise ElmError(
-                "No OBD adapter found: neither BLE (service FFF0) nor serial /dev/cu.*.\n"
+                "No OBD adapter found: neither BLE (FFF0/18F0/FFE0/Carista) nor serial /dev/cu.*.\n"
                 "Plug the adapter into the DLC3; if it was just powered on, replug it."
             )
         log(f"serial adapter: {port}")
 
-    return _serial(port, log)
+    return _serial(port, log, elm_init_car=elm_init_car)
 
 
 def _serial_pick() -> str | None:
-    candidates = [p for p in list_ports()
-                  if any(k in p.lower() for k in ("elm", "obd", "usbserial", "usbmodem"))]
+    candidates = [
+        p for p in list_ports()
+        if any(k in p.lower() for k in ("elm", "obd", "usbserial", "usbmodem"))
+    ]
     return candidates[0] if candidates else None
 
 
-def _serial(port: str, log=print):
+def _serial(port: str, log=print, elm_init_car: bool = True):
     from mycar.elm import RawELM
-    return RawELM(port)  # init() raises ElmError with clear guidance if silent
+    return RawELM(port, init_car=elm_init_car, log=log)

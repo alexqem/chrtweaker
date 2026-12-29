@@ -24,7 +24,7 @@ class ProfilesAndTweaksTest(unittest.TestCase):
         self.assertEqual(verified, ["8nrfts"])
 
     def test_tweaks_loaded_from_shared_json(self) -> None:
-        self.assertEqual(len(tweaks.TWEAKS), 18)
+        self.assertEqual(len(tweaks.TWEAKS), 17)
         abs_spec = tweaks.TWEAK_MAP["abs_inspection"]
         self.assertEqual(abs_spec.session_cmd, "1003")
         rev = tweaks.TWEAK_MAP["reverse_beep_cluster"]
@@ -59,11 +59,32 @@ class ProfilesAndTweaksTest(unittest.TestCase):
         self.assertFalse(res["states"]["blink_hazards_lock"])
 
     def test_read_all_switches_sim_branch(self) -> None:
+        expected_readable = sum(1 for t in tweaks.TWEAKS if t.read_cmd and t.kind in ("switch", "button"))
         res = tweaks.read_all_switches(is_sim=True)
-        self.assertEqual(len(res["supported"]), 9)
+        self.assertEqual(len(res["supported"]), expected_readable)
+        self.assertEqual(expected_readable, 15)
         self.assertTrue(all(res["supported"].values()))
         self.assertTrue(res["states"]["auto_fold_mirrors"])
         self.assertIn("SIM | READ_ALL", res["logs"][0])
+
+    def test_execute_tweak_restores_functional_header(self) -> None:
+        sent: list[str] = []
+
+        def fake_send(cmd: str) -> str:
+            sent.append(cmd)
+            if cmd.startswith("ATSH"):
+                return "OK"
+            if cmd == "1001":
+                return "50 01"
+            if cmd == "3BA701":
+                return "7B A7"
+            if cmd == "21A7":
+                return "61 A7 01"
+            return "NO DATA"
+
+        res = tweaks.execute_tweak("auto_fold_mirrors", enabled=True, elm_send_fn=fake_send)
+        self.assertTrue(res["ok"])
+        self.assertEqual(sent[-1], "ATSH 7DF")
 
     def test_extended_probes_loaded_from_profiles_json(self) -> None:
         self.assertEqual(len(config.EXTENDED_PROBES), 21)

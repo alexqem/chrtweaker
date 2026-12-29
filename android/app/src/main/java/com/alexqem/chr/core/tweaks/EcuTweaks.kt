@@ -251,58 +251,63 @@ object EcuTweaks {
         }
 
         var lastErr: Exception? = null
-        repeat(2) { attempt ->
-            try {
-                sendFn(header)
-                sendFn(spec.sessionCmd?.takeIf { it.isNotBlank() } ?: VehicleConstants.SESSION_CMD_DEFAULT)
-                val beforeVal = spec.readCmd?.let { rCmd ->
-                    parseReadByte(rCmd, sendFn(rCmd).trim())
-                }
+        try {
+            repeat(2) { attempt ->
+                try {
+                    sendFn(header)
+                    sendFn(spec.sessionCmd?.takeIf { it.isNotBlank() } ?: VehicleConstants.SESSION_CMD_DEFAULT)
+                    val beforeVal = spec.readCmd?.let { rCmd ->
+                        parseReadByte(rCmd, sendFn(rCmd).trim())
+                    }
 
-                val raw = sendFn(cmd).trim()
-                val writeOk = !isWriteNegative(raw)
-                if (!writeOk) {
+                    val raw = sendFn(cmd).trim()
+                    val writeOk = !isWriteNegative(raw)
+                    if (!writeOk) {
+                        if (attempt == 1) {
+                            val logLine = "[$ts] FAIL | ${spec.protocol} | $header | TX: $cmd | RX: $raw"
+                            return TweakResult(
+                                ok = false,
+                                logLine = logLine,
+                                error = TweakError.WRITE_FAILED,
+                                rawDetail = raw,
+                                beforeValue = beforeVal
+                            )
+                        }
+                        kotlinx.coroutines.delay(250)
+                        return@repeat
+                    }
+
+                    val afterVal = spec.readCmd?.let { rCmd ->
+                        parseReadByte(rCmd, sendFn(rCmd).trim())
+                    }
+                    val verified = spec.readCmd == null || afterVal == null || afterVal == targetByte
+                    val diff = if (afterVal != null) " (${beforeVal ?: "?"} -> $afterVal)" else ""
+
+                    if (verified) {
+                        val logLine = "[$ts] OK | ${spec.protocol} | $header | TX: $cmd | RX: $raw$diff"
+                        return TweakResult(ok = true, logLine = logLine, beforeValue = beforeVal, afterValue = afterVal)
+                    }
+
                     if (attempt == 1) {
-                        val logLine = "[$ts] FAIL | ${spec.protocol} | $header | TX: $cmd | RX: $raw"
+                        val failDiff = " (${beforeVal ?: "?"} -> $afterVal, expected $targetByte)"
+                        val logLine = "[$ts] VERIFY_FAIL | ${spec.protocol} | $header | TX: $cmd | RX: $raw$failDiff"
                         return TweakResult(
                             ok = false,
                             logLine = logLine,
-                            error = TweakError.WRITE_FAILED,
-                            rawDetail = raw,
-                            beforeValue = beforeVal
+                            error = TweakError.VERIFY_FAILED,
+                            beforeValue = beforeVal,
+                            afterValue = afterVal,
+                            expectedValue = targetByte
                         )
                     }
-                    kotlinx.coroutines.delay(250)
-                    return@repeat
+                } catch (e: Exception) {
+                    lastErr = e
                 }
-
-                val afterVal = spec.readCmd?.let { rCmd ->
-                    parseReadByte(rCmd, sendFn(rCmd).trim())
-                }
-                val verified = spec.readCmd == null || afterVal == null || afterVal == targetByte
-                val diff = if (afterVal != null) " (${beforeVal ?: "?"} -> $afterVal)" else ""
-
-                if (verified) {
-                    val logLine = "[$ts] OK | ${spec.protocol} | $header | TX: $cmd | RX: $raw$diff"
-                    return TweakResult(ok = true, logLine = logLine, beforeValue = beforeVal, afterValue = afterVal)
-                }
-
-                if (attempt == 1) {
-                    val failDiff = " (${beforeVal ?: "?"} -> $afterVal, expected $targetByte)"
-                    val logLine = "[$ts] VERIFY_FAIL | ${spec.protocol} | $header | TX: $cmd | RX: $raw$failDiff"
-                    return TweakResult(
-                        ok = false,
-                        logLine = logLine,
-                        error = TweakError.VERIFY_FAILED,
-                        beforeValue = beforeVal,
-                        afterValue = afterVal,
-                        expectedValue = targetByte
-                    )
-                }
-            } catch (e: Exception) {
-                lastErr = e
+                kotlinx.coroutines.delay(250)
             }
-            kotlinx.coroutines.delay(250)
+        } finally {
+            // Never leave the adapter stuck on a physical ECU header (breaks Mode-01 telemetry)
+            runCatching { sendFn("ATSH 7DF") }
         }
         val errDetail = lastErr?.message
         val logLine = "[$ts] EXC | ${spec.protocol} | $header | TX: $cmd | ERR: ${errDetail ?: "NO_ECU_RESPONSE"}"

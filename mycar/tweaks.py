@@ -7,11 +7,13 @@ HVAC (0x7C4), ABS (0x7B0), and CVT/TCM (0x7E1) customizations.
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from typing import Callable, Optional
 
 from mycar.config import ASSETS_DIR
+from mycar.elm import NEGATIVE_MARKERS as _ELM_NEGATIVE_MARKERS
 
 # Toyota proprietary Mode 21 (21xx reads / 3B writes) answers only inside a
 # diagnostic session: NGX10 field evidence 2026-12-08 — Meter 7C0 / HVAC 7C4
@@ -19,7 +21,7 @@ from mycar.config import ASSETS_DIR
 # (docs/FD_FIELD_CHECK.md). Session times out on its own once requests stop;
 # no explicit close needed (and 3E00 keep-alive is rejected here anyway).
 DEFAULT_SESSION_CMD = "1001"
-_NEGATIVE_MARKERS = ("7F", "ERROR", "NO DATA", "UNABLE", "STOPPED", "CAN ERROR", "?")
+_NEGATIVE_MARKERS = ("7F", "ERROR") + _ELM_NEGATIVE_MARKERS
 
 
 def _is_negative(reply: str | None) -> bool:
@@ -85,8 +87,7 @@ def list_tweaks() -> list[dict]:
 
 
 def _parse_read_byte(read_cmd: str, raw_reply: str) -> Optional[str]:
-    upper = raw_reply.upper()
-    if any(m in upper for m in ("7F", "ERROR", "NO DATA", "UNABLE", "STOPPED", "?")):
+    if _is_negative(raw_reply):
         return None
     if len(read_cmd) < 4:
         return None
@@ -112,7 +113,7 @@ def read_all_switches(
     elm_send_fn: Optional[Callable[[str], str]] = None,
     is_sim: bool = False,
 ) -> dict:
-    """Read current ON/OFF state and ECU support for all switch tweaks."""
+    """Read current ON/OFF state and ECU support for all switch/button tweaks with read_cmd."""
     states: dict[str, bool] = {}
     supported: dict[str, bool] = {}
     logs: list[str] = []
@@ -204,39 +205,45 @@ def execute_tweak(
         }
 
     last_exc = None
-    for attempt in range(2):
+    try:
+        for attempt in range(2):
+            try:
+                elm_send_fn(header_cmd)
+                sess_raw = (elm_send_fn(spec.session_cmd or DEFAULT_SESSION_CMD) or "").strip()
+                raw_resp = (elm_send_fn(cmd) or "").strip()
+                is_err = _is_negative(raw_resp)
+                ok = bool(raw_resp) and not is_err  # empty reply to a CAN write is a failure, not success
+                if ok or attempt == 1:
+                    readback = None
+                    if ok and spec.read_cmd:
+                        # read-after-write: show the ECU's actual state (bitmasks lie)
+                        rb_raw = (elm_send_fn(spec.read_cmd) or "").strip()
+                        readback = _parse_read_byte(spec.read_cmd, rb_raw)
+                    sess_note = f" | SESSION: {sess_raw[:12]}" if _is_negative(sess_raw) else ""
+                    rb_note = f" | READBACK: {readback}" if readback else ""
+                    log_line = (
+                        f"[{ts}] {'OK' if ok else 'FAIL'} | {spec.protocol} | {header_cmd} | "
+                        f"TX: {cmd} | RX: {raw_resp}{rb_note}{sess_note}"
+                    )
+                    return {
+                        "ok": ok,
+                        "tweak_id": spec.id,
+                        "ecu": spec.ecu,
+                        "protocol": spec.protocol,
+                        "command": f"{header_cmd} ; {cmd}",
+                        "response": raw_resp,
+                        "message": f"{spec.title}: {'выполнено' if ok else 'ошибка (' + raw_resp + ')'}",
+                        "log_line": log_line,
+                    }
+            except Exception as exc:
+                last_exc = exc
+            time.sleep(0.25)
+    finally:
+        # Never leave the adapter stuck on a physical ECU header (breaks Mode-01 telemetry)
         try:
-            elm_send_fn(header_cmd)
-            sess_raw = (elm_send_fn(spec.session_cmd or DEFAULT_SESSION_CMD) or "").strip()
-            raw_resp = elm_send_fn(cmd).strip()
-            is_err = _is_negative(raw_resp)
-            ok = bool(raw_resp) and not is_err  # empty reply to a CAN write is a failure, not success
-            if ok or attempt == 1:
-                readback = None
-                if ok and spec.read_cmd:
-                    # read-after-write: show the ECU's actual state (bitmasks lie)
-                    rb_raw = (elm_send_fn(spec.read_cmd) or "").strip()
-                    readback = _parse_read_byte(spec.read_cmd, rb_raw)
-                sess_note = f" | SESSION: {sess_raw[:12]}" if _is_negative(sess_raw) else ""
-                rb_note = f" | READBACK: {readback}" if readback else ""
-                log_line = (
-                    f"[{ts}] {'OK' if ok else 'FAIL'} | {spec.protocol} | {header_cmd} | "
-                    f"TX: {cmd} | RX: {raw_resp}{rb_note}{sess_note}"
-                )
-                return {
-                    "ok": ok,
-                    "tweak_id": spec.id,
-                    "ecu": spec.ecu,
-                    "protocol": spec.protocol,
-                    "command": f"{header_cmd} ; {cmd}",
-                    "response": raw_resp,
-                    "message": f"{spec.title}: {'выполнено' if ok else 'ошибка (' + raw_resp + ')'}",
-                    "log_line": log_line,
-                }
-        except Exception as exc:
-            last_exc = exc
-        import time
-        time.sleep(0.25)
+            elm_send_fn("ATSH 7DF")
+        except Exception:
+            pass
 
     log_line = f"[{ts}] EXC | {spec.protocol} | {header_cmd} | TX: {cmd} | ERR: {last_exc}"
     return {

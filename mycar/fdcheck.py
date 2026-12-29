@@ -1,4 +1,4 @@
-"""Field diagnostics for a BLE ELM327 adapter (vLinker FD+ era) — READ ONLY.
+"""Field diagnostics for a BLE ELM327 adapter (vLinker FD+ and cheap clones) — READ ONLY.
 
 Nothing here writes to any ECU: only AT commands, Mode 01 queries and Toyota
 Mode 21 reads. Three steps, safe in any order:
@@ -70,7 +70,10 @@ def identity(conn, L) -> None:
     if getattr(conn, "profile_name", None):
         L(f"profile        : {conn.profile_name}")
     for cmd in ("ATI", "VTI", "ATRV", "ATDPN", "ATDP"):
-        r = conn.send(cmd)
+        try:
+            r = conn.send(cmd)
+        except Exception as e:
+            r = f"<ERR: {e}>"
         L(f"{cmd:<4}: {_one_line(r, 70)}")
     info = conn.gatt_device_info() if hasattr(conn, "gatt_device_info") else {}
     if info:
@@ -82,11 +85,17 @@ def identity(conn, L) -> None:
 # ---------------- step 2: ATSH matrix (ignition ON) ----------------
 
 # rows: (label, cmds, index of the reply to classify, restore cmd or None)
-# INFO_ROWS are adapter-side checks (always DATA) — not physical-addressing evidence
-INFO_ROWS = {"baseline functional 7DF+010C", "protocol state (ATDPN/ATDP)"}
+# INFO_ROWS are adapter-side / stub-detector checks — not positive physical-addressing evidence
+INFO_ROWS = {
+    "baseline functional 7DF+010C",
+    "protocol state (ATDPN/ATDP)",
+    "ATSH stub check (7E8+0100)",
+}
 MATRIX_ROWS = [
     ("baseline functional 7DF+010C", ("ATSH 7DF", "010C"), 1, None),
     ("protocol state (ATDPN/ATDP)", ("ATDPN", "ATDP"), 1, None),
+    ("ATSH stub check (7E8+0100)", ("ATSH 7E8", "0100"), 1, "ATSH 7DF"),
+    ("physical 7C0+1001 (Meter)", ("ATSH 7C0", "1001"), 1, "ATSH 7DF"),
     ("physical 7E0+0100 (engine)", ("ATSH 7E0", "0100"), 1, "ATSH 7DF"),
     ("physical 7E0+010C (engine)", ("ATSH 7E0", "010C"), 1, "ATSH 7DF"),
     ("physical 7E1+0100 (TCM)", ("ATSH 7E1", "0100"), 1, "ATSH 7DF"),
@@ -105,7 +114,7 @@ def matrix(conn, L) -> list[tuple[str, str, str]]:
     L("== ATSH matrix (physical addressing) ==")
     results: list[tuple[str, str, str]] = []
     for label, cmds, watch, restore in MATRIX_ROWS:
-        reply = None
+        watch_reply = None
         try:
             for i, cmd in enumerate(cmds):
                 reply = conn.send(cmd)
@@ -132,8 +141,11 @@ def matrix(conn, L) -> list[tuple[str, str, str]]:
     ]
     L("-- verdict --")
     baseline = next((cls for label, cls, _ in results if label == "baseline functional 7DF+010C"), "SILENT")
+    stub_cls = next((cls for label, cls, _ in results if label == "ATSH stub check (7E8+0100)"), "SILENT")
     if baseline != "DATA":
         L(f"baseline is {baseline}: the car does not answer at all — check ignition (two START presses without brake)")
+    elif stub_cls == "DATA":
+        L("ATSH is a FAKE STUB (7E8+0100 still returned data via 7DF broadcast): this clone supports Mode-01 telemetry only.")
     elif physical_ok:
         L(f"physical addressing WORKS under: {', '.join(physical_ok)}")
         L("=> bake the winning variation into the adapter init (see docs/FD_FIELD_CHECK.md)")

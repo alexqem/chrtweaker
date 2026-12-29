@@ -11,7 +11,12 @@ import json
 import time
 from datetime import datetime, timezone
 
-import serial
+try:
+    import serial
+    _SERIAL_EXC: tuple[type[BaseException], ...] = (serial.SerialException,)
+except ImportError:
+    serial = None
+    _SERIAL_EXC = ()
 
 from mycar.elm import ElmError
 from mycar import config, sensors, toyota
@@ -20,9 +25,9 @@ MAX_CONSECUTIVE_FAILURES = 6  # failed queries in a row before giving up
 
 try:  # bleak errors are NOT OSError — must be caught for soft reconnects
     from bleak.exc import BleakError
-    SERIAL_ERRORS = (OSError, serial.SerialException, BleakError)
+    SERIAL_ERRORS = (OSError, *_SERIAL_EXC, BleakError)
 except ImportError:  # bleak missing -> serial-only install
-    SERIAL_ERRORS = (OSError, serial.SerialException)
+    SERIAL_ERRORS = (OSError, *_SERIAL_EXC)
 
 
 def _num(value):
@@ -98,14 +103,13 @@ def save_session(csv_path, meta_path, meta, aborted, log):
 
 
 def _physical_atsh_ok(conn, log=print) -> bool:
-    """Empirical ATSH capability (bitmasks lie, empirical wins).
+    """Empirical ATSH capability (bitmasks and fake 'OK' acks lie).
 
-    BLE adapters get a live physical-addressed 0100 test (needs the car
-    answering functionally, which capture guarantees by now); other
-    transports keep their class-level flag (USB/WiFi: True).
+    Runs live ATSH stub detection + physical target verification on real
+    transports (BLE and serial/WiFi) once the car is answering functionally.
     """
     det = getattr(conn, "detect_physical_atsh", None)
-    if det is not None and not getattr(conn, "supports_physical_atsh", False):
+    if det is not None:
         try:
             det()
         except Exception as e:
@@ -256,7 +260,7 @@ def capture(port: str | None, simulate: bool, max_minutes: float, sim_time_scale
                             multi_enabled = False
                             log("  multi-request not answered as expected — one query per PID for this session")
                 if values is None:
-                    values = {}
+                    values = {name: None for name, _, _ in sensors.POLL}
                     for name, pid, n in sensors.POLL:
                         try:
                             data = conn.query_mode01(pid, n)
@@ -265,9 +269,12 @@ def capture(port: str | None, simulate: bool, max_minutes: float, sim_time_scale
                             log(f"  ! serial error on {name}: {e}")
                         values[name] = sensors.decode(name, data)
                         fail_streak = fail_streak + 1 if data is None else 0
+                        if fail_streak >= MAX_CONSECUTIVE_FAILURES or (hasattr(conn, "alive") and not conn.alive()):
+                            break
 
                 cvt_val, cvt_raw = (None, None)
-                if not cvt_skip:
+                link_dead = fail_streak >= MAX_CONSECUTIVE_FAILURES or (hasattr(conn, "alive") and not conn.alive())
+                if not cvt_skip and not link_dead:
                     try:
                         cvt_val, cvt_raw = conn.query_cvt_and_raw()
                         # NOTE: no fail_streak here — cvt_temp is experimental and
@@ -293,7 +300,7 @@ def capture(port: str | None, simulate: bool, max_minutes: float, sim_time_scale
                 if state:
                     state.push({"ts": round(ts, 1), **values})
 
-                if fail_streak >= MAX_CONSECUTIVE_FAILURES:
+                if fail_streak >= MAX_CONSECUTIVE_FAILURES or (hasattr(conn, "alive") and not conn.alive()):
                     log("  link lost — reconnecting…")
                     try:
                         conn.close()
@@ -349,7 +356,10 @@ def capture(port: str | None, simulate: bool, max_minutes: float, sim_time_scale
         save_session(csv_path, meta_path, meta, aborted, log)
         if meta and meta.get("completed"):
             auto_analyze(csv_path, log)
-        conn.close()
+        try:
+            conn.close()
+        except Exception:
+            pass
         if state:
             state.elm_send_fn = None  # ECU Tweaks go honest-offline after the session
             state.set_meta(finished=True, finished_at=datetime.now(timezone.utc).isoformat())

@@ -1,0 +1,64 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Compile and run Python unit tests
+        run: |
+          python -m compileall -q mycar
+          python -m unittest discover -s tests -v
+          python -c "from mycar.sim import SimConnection; c = SimConnection(time_scale=10.0); assert c.query_mode01('05', 1) is not None; print('Sim smoke OK')"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Verify i18n and font-floor guards
+        run: |
+          if grep -rn '[А-Яа-яЁё]' android/app/src/main/java/; then exit 1; fi
+          if grep -nE '\b([0-9]|1[01])\.sp' android/app/src/main/java/com/alexqem/chr/ui/DashboardScreen.kt; then exit 1; fi
+
+      - name: Run unit tests, lint, debug & R8 release builds
+        working-directory: android
+        run: ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ inputs.tag || github.ref_name }}
+        run: |
+          APK_PATH=$(ls android/app/build/outputs/apk/debug/*.apk | head -n 1)
+          echo "Publishing release ${TAG_NAME} with asset: ${APK_PATH}"
+          if gh release view "${TAG_NAME}" >/dev/null 2>&1; then
+            gh release upload "${TAG_NAME}" "${APK_PATH}" --clobber
+          else
+            gh release create "${TAG_NAME}" "${APK_PATH}" \
+              --title "${TAG_NAME}" \
+              --generate-notes
+          fi

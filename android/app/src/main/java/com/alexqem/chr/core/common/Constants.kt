@@ -8,6 +8,10 @@ object BleConstants {
     val WRITE_CHAR_UUID: UUID = UUID.fromString("0000fff2-0000-1000-8000-00805f9b34fb")
     val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
+    // HM-10 / JDY-08 cheap ELM327 BLE serial bridge: single dual-role characteristic
+    val HM10_SERVICE_UUID: UUID = UUID.fromString("0000ffe0-0000-1000-8000-00805f9b34fb")
+    val HM10_CHAR_UUID: UUID = UUID.fromString("0000ffe1-0000-1000-8000-00805f9b34fb")
+
     // Vgate "IOS-Vlink" profile: vLinker FD+/MS/MC+, iCar Pro BLE
     val VGATE_SERVICE_UUID: UUID = UUID.fromString("000018f0-0000-1000-8000-00805f9b34fb")
     val VGATE_NOTIFY_UUID: UUID = UUID.fromString("00002af0-0000-1000-8000-00805f9b34fb")
@@ -17,20 +21,34 @@ object BleConstants {
     val CARISTA_SERVICE_UUID: UUID = UUID.fromString("e7810a71-73ae-499d-8c15-faa9aef0c3f2")
     val CARISTA_CHAR_UUID: UUID = UUID.fromString("bef8d6c9-9c21-4c9e-b632-bd58c1009f9f")
 
+    // Nordic UART Service (NUS)
+    val NORDIC_SERVICE_UUID: UUID = UUID.fromString("6e400001-b5a3-f393-e0a9-e50e24dcca9e")
+    val NORDIC_NOTIFY_UUID: UUID = UUID.fromString("6e400003-b5a3-f393-e0a9-e50e24dcca9e")
+    val NORDIC_WRITE_UUID: UUID = UUID.fromString("6e400002-b5a3-f393-e0a9-e50e24dcca9e")
+
     const val GENERIC_ACCESS_PREFIX = "00001800"
     const val GENERIC_ATTRIBUTE_PREFIX = "00001801"
     const val DEVICE_INFO_PREFIX = "0000180a"
+    const val BATTERY_SERVICE_PREFIX = "0000180f"
+
     const val CONNECT_RETRY_COUNT = 3
     const val CONNECT_RETRY_DELAY_MS = 600L
 
-    val TARGET_UUID_FRAGMENTS = listOf("fff0", "18f0")
+    val TARGET_UUID_FRAGMENTS = listOf("fff0", "18f0", "ffe0", "e7810a71", "6e400001")
     val ADAPTER_NAME_KEYWORDS = listOf(
-        "OBD", "ELM", "LINK", "VIECAR", "VGATE", "KONNWEI",
-        "SCAN", "IOS-", "BT", "CAR", "V-LINK"
+        "OBD", "ELM", "LINK", "VLINKER", "VIECAR", "VEEPEAK",
+        "VGATE", "KONNWEI", "CARISTA", "SCAN", "IOS-", "JDY", "FIXD", "BT", "V-LINK"
     )
 
     const val PREFERRED_MTU = 512
-    const val CONNECT_TIMEOUT_MS = 10000L
+    const val MAX_BLE_WRITE_CHUNK = 17
+    const val CHUNK_WRITE_DELAY_MS = 20L
+    const val MTU_TIMEOUT_MS = 1000L
+    const val POST_CONNECT_SETTLE_MS = 300L
+    const val CCCD_WRITE_TIMEOUT_MS = 2000L
+    const val PROBE_ATI_TIMEOUT_MS = 800L
+    const val PROBE_ATZ_TIMEOUT_MS = 1200L
+    const val CONNECT_TIMEOUT_MS = 12000L
     const val PROMPT_BYTE: Byte = '>'.code.toByte()
     const val PROMPT_CHAR: Char = '>'
 }
@@ -40,15 +58,18 @@ object ElmConstants {
     const val PROMPT = ">"
 
     val INIT_SEQUENCE = listOf(
-        "ATZ" to 3000L,
-        "ATE0" to 1000L,
-        "ATL0" to 1000L,
-        "ATS1" to 1000L,
-        "ATH0" to 1000L,
-        "ATSP6" to 1000L
+        "ATZ" to 1200L,
+        "ATE0" to 300L,
+        "ATL0" to 200L,
+        "ATS1" to 200L,
+        "ATH0" to 200L,
+        "ATSP6" to 300L
     )
 
-    val NEGATIVE_MARKERS = listOf("UNABLE", "NO DATA", "?", "CAN ERROR", "STOPPED")
+    val NEGATIVE_MARKERS = listOf(
+        "UNABLE", "NO DATA", "?", "CAN ERROR", "STOPPED",
+        "BUFFER FULL", "BUS ERROR", "FB ERROR", "DATA ERROR"
+    )
 
     const val CMD_VERIFY_CAR = "0100"
     const val CMD_HEADERS_ON = "ATH1"
@@ -60,7 +81,8 @@ object ElmConstants {
     val CVT_CANDIDATES = listOf("01B4" to "41B4", "21D9" to "61D9", "2182" to "6182", "221627" to "621627")
 
     const val TIMEOUT_DEFAULT_MS = 3000L
-    const val TIMEOUT_INIT_PROBE_MS = 4000L
+    const val TIMEOUT_INIT_PROBE_MS = 7500L
+    const val TIMEOUT_SEARCHING_EXTRA_MS = 4500L
     const val TIMEOUT_QUICK_MS = 1500L
     const val DELAY_HEADER_SETTLE_MS = 200L
     const val DELAY_RESET_SETTLE_MS = 500L
@@ -99,6 +121,9 @@ object SessionConstants {
     const val MAX_SESSION_DURATION_S = 45.0 * 60.0
     const val MAX_INIT_PROBE_ATTEMPTS = 5
     const val MAX_CVT_PROBE_ATTEMPTS = 5
+    const val MAX_CONSECUTIVE_FAILURES = 6
+    const val MAX_RECONNECTS = 10
+    const val RECONNECT_DELAY_MS = 1500L
     const val RATE_CALC_WINDOW_S = 65.0
     const val RATE_CALC_MIN_INTERVAL_MIN = 0.5
     const val DB_BATCH_INSERT_SIZE = 5

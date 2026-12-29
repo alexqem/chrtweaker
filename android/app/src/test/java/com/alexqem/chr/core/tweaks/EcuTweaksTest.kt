@@ -23,7 +23,7 @@ class EcuTweaksTest {
         val jsonFile = File("src/main/assets/tweaks.json").takeIf { it.exists() }
             ?: File("app/src/main/assets/tweaks.json")
         val enTweaks = EcuTweaks.parseJson(jsonFile.readText(Charsets.UTF_8), Locale.ENGLISH)
-        assertEquals(18, enTweaks.size)
+        assertEquals(17, enTweaks.size)
         val mirrors = enTweaks.first { it.id == "auto_fold_mirrors" }
         assertEquals("Auto-fold mirrors", mirrors.title)
         assertTrue(mirrors.verified)
@@ -56,6 +56,7 @@ class EcuTweaksTest {
             sent.add(cmd)
             when {
                 cmd.startsWith("ATSH") -> "OK"
+                cmd == "1001" -> "50 01"
                 cmd == "21A7" -> "61 A7 $stateByte"
                 cmd == "3BA701" -> {
                     stateByte = "01"
@@ -69,7 +70,7 @@ class EcuTweaksTest {
         assertEquals("00", res.beforeValue)
         assertEquals("01", res.afterValue)
         assertTrue(res.logLine.contains("00 -> 01"))
-        assertEquals(listOf("ATSH 750", "21A7", "3BA701", "21A7"), sent)
+        assertEquals(listOf("ATSH 7C0", "1001", "21A7", "3BA701", "21A7", "ATSH 7DF"), sent)
     }
 
     @Test
@@ -78,6 +79,7 @@ class EcuTweaksTest {
         val res = EcuTweaks.execute(spec, enabled = true, isVLinker = true, isSim = false) { cmd ->
             when {
                 cmd.startsWith("ATSH") -> "OK"
+                cmd == "1001" -> "50 01"
                 cmd == "21A7" -> "61 A7 00"
                 cmd == "3BA701" -> "7B A7"
                 else -> "?"
@@ -107,6 +109,7 @@ class EcuTweaksTest {
         assertFalse(res.ok)
         assertEquals(2, writeAttempts)
         assertTrue(sent.contains("1003"))
+        assertEquals("ATSH 7DF", sent.last())
         assertEquals(TweakError.WRITE_FAILED, res.error)
         assertEquals("STOPPED", res.rawDetail)
     }

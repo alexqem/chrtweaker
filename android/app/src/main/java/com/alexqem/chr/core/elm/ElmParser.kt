@@ -6,15 +6,26 @@ object ElmParser {
     private val WHITESPACE_REGEX = Regex("\\s+")
 
     fun cleanReply(cmd: String, reply: String): String {
-        var clean = reply.replace("\r", " ").replace("\n", " ").replace(ElmConstants.PROMPT, "").trim()
-        if (clean.startsWith(cmd, ignoreCase = true)) {
+        var clean = reply
+            .replace("\u0000", "")
+            .replace("\r", " ")
+            .replace("\n", " ")
+            .replace(ElmConstants.PROMPT, "")
+            .trim()
+        if (cmd.isNotBlank() && clean.startsWith(cmd, ignoreCase = true)) {
             clean = clean.substring(cmd.length).trim()
         }
         return clean
     }
 
     fun tokenize(raw: String): List<String> {
-        return raw.replace("\r", " ").replace("\n", " ").trim().split(WHITESPACE_REGEX).filter { it.isNotBlank() }
+        return raw
+            .replace("\u0000", "")
+            .replace("\r", " ")
+            .replace("\n", " ")
+            .trim()
+            .split(WHITESPACE_REGEX)
+            .filter { it.isNotBlank() }
     }
 
     fun findPayloadBytes(tokens: List<String>, serviceEcho: String, pid: String, nBytes: Int): List<Int>? {
