@@ -1,6 +1,7 @@
 package com.alexqem.chr.ui
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -11,8 +12,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.alexqem.chr.core.common.LocaleHelper
 import com.alexqem.chr.ui.theme.ChrLoggerTheme
 import java.io.File
 
@@ -29,16 +37,28 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun attachBaseContext(newBase: Context) {
+        val lang = LocaleHelper.readSavedLang(newBase)
+        super.attachBaseContext(LocaleHelper.wrapContext(newBase, lang))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         checkAndRequestPermissions()
 
         setContent {
-            ChrLoggerTheme {
-                DashboardScreen(
-                    viewModel = viewModel,
-                    onShareCsv = { file -> shareCsvFile(file) }
-                )
+            val lang by viewModel.selectedLanguage.collectAsState()
+            val localizedContext = remember(lang) { LocaleHelper.wrapContext(this@MainActivity, lang) }
+            CompositionLocalProvider(
+                LocalContext provides localizedContext,
+                LocalConfiguration provides localizedContext.resources.configuration
+            ) {
+                ChrLoggerTheme {
+                    DashboardScreen(
+                        viewModel = viewModel,
+                        onShareCsv = { file -> shareCsvFile(file) }
+                    )
+                }
             }
         }
     }

@@ -29,6 +29,15 @@ class EcuTweaksTest {
         assertTrue(mirrors.verified)
         val revBeep = enTweaks.first { it.id == "reverse_beep_cluster" }
         assertFalse(revBeep.verified)
+
+        val jaTweaks = EcuTweaks.parseJson(jsonFile.readText(Charsets.UTF_8), Locale.JAPANESE)
+        assertEquals(17, jaTweaks.size)
+        val jaMirrors = jaTweaks.first { it.id == "auto_fold_mirrors" }
+        assertEquals("ドアミラー自動格納", jaMirrors.title)
+        assertEquals("EN", com.alexqem.chr.core.common.LocaleHelper.badgeLabel("en"))
+        assertEquals("JP", com.alexqem.chr.core.common.LocaleHelper.badgeLabel("ja"))
+        assertEquals("JP", com.alexqem.chr.core.common.LocaleHelper.badgeLabel("jp"))
+        assertEquals("RU", com.alexqem.chr.core.common.LocaleHelper.badgeLabel("ru"))
     }
 
     @Test

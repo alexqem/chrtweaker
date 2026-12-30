@@ -192,12 +192,12 @@
     align-items: center;
   }
   .stat-val {
-    font-size: 19px;
+    font-size: 14px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.02em;
     color: var(--foreground);
-    line-height: 1.2;
+    line-height: 1.25;
   }
   .stat-val small {
     font-size: 11.5px;
@@ -310,6 +310,11 @@
     <span class="spacer"></span>
     <span class="badge off" id="live"><span class="status-dot"></span><span id="live-tx">нет связи</span></span>
     <span class="badge" id="clock"></span>
+    <select class="btn" id="lang-select" aria-label="Language" title="EN / JP / RU">
+      <option value="en">EN</option>
+      <option value="ja">JP</option>
+      <option value="ru">RU</option>
+    </select>
     <button class="btn" id="reset" title="Очистить вид и начать отрисовку с нуля. Логи (CSV/БД) не удаляются — запись продолжается.">↺ сброс вида</button>
     <span class="reset-note" id="reset-note"></span>
   </header>
@@ -440,16 +445,52 @@ document.querySelectorAll('.chart-header .ic').forEach(el => {
   el.innerHTML = renderIcon(el.dataset.ic, 15);
 });
 
-/* ===== 2. Formatting Helpers ===== */
-const fmt = (v, d = 1) => v == null || isNaN(v) ? '—' : (Math.round(v * 10 ** d) / 10 ** d).toLocaleString('ru');
+/* ===== 2. Formatting & i18n Helpers (RU / EN / JP) ===== */
+const I18N = {
+  ru: {
+    locale: 'ru', online: 'онлайн', offline: 'нет связи', warming: 'прогрев', warmed: '✔ прогрет',
+    cold: '❄ Холодный пуск', warm: 'Прогретый', done: '✓ Завершено', reset: '↺ сброс вида',
+    loop: { 1: 'OPEN · прогрев', 2: 'CLOSED', 4: 'OPEN · нагрузка', 8: 'OPEN · сбой', 16: 'CLOSED · сбой' },
+    stats: [
+      ['Двигатель', 'холостой ход'], ['ОЖ', 'coolant'], ['Прогрев', 'скорость ОЖ'],
+      ['Масло', 'oil_temp'], ['Катализатор', 'catalyst'], ['Петля', 'fuel_status'],
+      ['Время сессии', 'от старта'], ['MAF', 'расход воздуха'], ['Коррекции', 'STFT / LTFT'], ['Бортсеть', 'voltage']
+    ],
+    charts: ['Температуры, °C', 'Обороты, rpm', 'Воздух, MAF г/с', 'Топливные коррекции, %', 'Катализатор, °C', 'Бортсеть, V'],
+  },
+  en: {
+    locale: 'en-US', online: 'online', offline: 'offline', warming: 'warming', warmed: '✔ warmed',
+    cold: '❄ Cold Start', warm: 'Warm', done: '✓ Finished', reset: '↺ reset view',
+    loop: { 1: 'OPEN · warm-up', 2: 'CLOSED', 4: 'OPEN · load', 8: 'OPEN · fault', 16: 'CLOSED · fault' },
+    stats: [
+      ['Engine', 'idle'], ['Coolant', 'coolant'], ['Warm-up', 'ECT rate'],
+      ['Oil', 'oil_temp'], ['Catalyst', 'catalyst'], ['Fuel Loop', 'fuel_status'],
+      ['Session', 'elapsed'], ['MAF', 'mass air flow'], ['Fuel Trims', 'STFT / LTFT'], ['Battery', 'voltage']
+    ],
+    charts: ['Temperatures, °C', 'Engine Speed, rpm', 'Airflow, MAF g/s', 'Fuel Trims, %', 'Catalyst, °C', '12V System, V'],
+  },
+  ja: {
+    locale: 'ja-JP', online: '接続中', offline: '未接続', warming: '暖機中', warmed: '✔ 暖機済',
+    cold: '❄ 冷間始動', warm: '暖機済', done: '✓ 完了', reset: '↺ 表示リセット',
+    loop: { 1: 'OPEN · 暖機中', 2: 'CLOSED', 4: 'OPEN · 負荷', 8: 'OPEN · 異常', 16: 'CLOSED · 異常' },
+    stats: [
+      ['エンジン', 'アイドル'], ['水温', 'coolant'], ['昇温速度', '水温変化'],
+      ['油温', 'oil_temp'], ['触媒', 'catalyst'], ['燃料ループ', 'fuel_status'],
+      ['経過時間', '開始から'], ['MAF', '吸入空気量'], ['燃料補正', 'STFT / LTFT'], ['電圧', 'voltage']
+    ],
+    charts: ['温度, °C', '回転数, rpm', '吸入空気量, MAF g/s', '燃料補正, %', '触媒温度, °C', 'バッテリー, V'],
+  },
+};
+let curLang = (localStorage.getItem('chr_lang') || 'ru');
+if (!I18N[curLang]) curLang = 'ru';
+const tr = () => I18N[curLang];
+
+const fmt = (v, d = 1) => v == null || isNaN(v) ? '—' : (Math.round(v * 10 ** d) / 10 ** d).toLocaleString(tr().locale);
 const mmss = s => {
   s = Math.max(0, Math.round(s));
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 };
-const loopLabel = v => v == null ? '—' : ({
-  1: 'OPEN · прогрев', 2: 'CLOSED', 4: 'OPEN · нагрузка',
-  8: 'OPEN · сбой', 16: 'CLOSED · сбой'
-})[v] || `код ${v}`;
+const loopLabel = v => v == null ? '—' : (tr().loop[v] || `#${v}`);
 
 /* ===== 3. Stat Cards ===== */
 const STATS = [
@@ -659,7 +700,8 @@ function metaUpd(m) {
   c.innerHTML = `${renderIcon('clock', 12)} <span>${mmss(viewX().at(-1) ?? 0)}</span>`;
 
   const w = document.getElementById('warmed');
-  if (m.warm_at_s != null) { w.textContent = `✔ прогрет ${mmss(m.warm_at_s)}`; w.className = 'badge on'; }
+  if (m.warm_at_s != null) { w.textContent = `${tr().warmed} ${mmss(m.warm_at_s)}`; w.className = 'badge on'; }
+  else { w.textContent = tr().warming; }
 
   const ad = document.getElementById('adapter');
   if (m.adapter && ad) {
@@ -667,25 +709,50 @@ function metaUpd(m) {
     if (m.adapter.profile) parts.push(m.adapter.profile);
     if (m.adapter.ati && m.adapter.ati !== 'SIM') parts.push(m.adapter.ati);
     if (m.adapter.profile !== 'sim') {
-      parts.push(m.adapter.physical_atsh ? 'ATSH: OK' : 'ATSH: клон (7DF)');
+      parts.push(m.adapter.physical_atsh ? 'ATSH: OK' : 'ATSH: clone (7DF)');
     }
     ad.textContent = parts.join(' · ');
     ad.style.display = parts.length ? '' : 'none';
     ad.className = 'badge ' + (m.adapter.physical_atsh ? 'on' : 'off');
     ad.title = m.adapter.physical_atsh
-      ? 'Адаптер поддерживает физическую адресацию (ATSH)'
-      : 'Только функциональный режим 7DF (стандартная телеметрия Mode 01)';
+      ? 'Physical ATSH supported'
+      : 'Functional 7DF mode only (standard Mode-01 telemetry)';
   }
 
   const mode = document.getElementById('mode');
   if (m.finished) {
-    mode.textContent = '✓ Завершено';
+    mode.textContent = tr().done;
     mode.className = 'badge on';
     return;
   }
-  mode.textContent = m.mode === 'cold' ? '❄ Холодный пуск' : 'Прогретый';
+  mode.textContent = m.mode === 'cold' ? tr().cold : tr().warm;
   mode.className = 'badge ' + (m.mode === 'cold' ? 'cold' : 'warm');
 }
+
+function applyLang(lang) {
+  curLang = I18N[lang] ? lang : 'ru';
+  localStorage.setItem('chr_lang', curLang);
+  document.documentElement.lang = curLang;
+  const sel = document.getElementById('lang-select');
+  if (sel) sel.value = curLang;
+  const dict = tr();
+  document.getElementById('reset').textContent = dict.reset;
+  STATS.forEach((s, i) => {
+    const el = document.getElementById('st' + i);
+    if (!el || !dict.stats[i]) return;
+    el.querySelector('.stat-title').textContent = dict.stats[i][0];
+    el.querySelector('.stat-sub').textContent = dict.stats[i][1] + (s.unit ? ' · ' + s.unit : '');
+  });
+  document.querySelectorAll('.chart-header h2').forEach((h2, i) => {
+    if (dict.charts[i]) h2.textContent = dict.charts[i];
+  });
+  const live = document.getElementById('live');
+  const tx = document.getElementById('live-tx');
+  if (live && tx) tx.textContent = live.classList.contains('on') ? dict.online : dict.offline;
+  repaint(false);
+}
+document.getElementById('lang-select').addEventListener('change', e => applyLang(e.target.value));
+applyLang(curLang);
 
 /* ===== 9. Reset View ===== */
 document.getElementById('reset').addEventListener('click', () => {

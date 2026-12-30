@@ -14,6 +14,7 @@ import com.alexqem.chr.R
 import com.alexqem.chr.core.ble.AdapterTransport
 import com.alexqem.chr.core.ble.BleScanner
 import com.alexqem.chr.core.ble.DiscoveredBleDevice
+import com.alexqem.chr.core.common.LocaleHelper
 import com.alexqem.chr.core.database.LtftTrendCalculator
 import com.alexqem.chr.core.database.SessionEntity
 import com.alexqem.chr.core.model.SensorSample
@@ -33,6 +34,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
 import java.lang.ref.WeakReference
+import java.util.Locale
 
 class DashboardViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -91,6 +93,9 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
             ?: VehicleProfileRegistry.AUTO_PROFILE_ID
     )
     val selectedProfileId: StateFlow<String> = _selectedProfileId.asStateFlow()
+
+    private val _selectedLanguage = MutableStateFlow(LocaleHelper.readSavedLang(application))
+    val selectedLanguage: StateFlow<String> = _selectedLanguage.asStateFlow()
 
     private val _activeProfile = MutableStateFlow(
         resolveActiveProfile(_selectedProfileId.value, null)
@@ -169,6 +174,13 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         _selectedProfileId.value = profileId
         prefs.edit().putString("vehicle_profile_id", profileId).apply()
         _activeProfile.value = resolveActiveProfile(profileId, _sessionState.value.detectedProfileId)
+    }
+
+    fun selectLanguage(langCode: String) {
+        val app = getApplication<Application>()
+        val normalized = LocaleHelper.saveLang(app, langCode)
+        com.alexqem.chr.core.tweaks.EcuTweaks.loadFromAssets(app, Locale.forLanguageTag(normalized))
+        _selectedLanguage.value = normalized
     }
 
     internal fun resolveActiveProfile(selectedId: String, detectedId: String?): VehicleProfile {
@@ -316,7 +328,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun runTweak(spec: TweakSpec, enabled: Boolean) {
         if (_tweakStatus.value is TweakUiState.Pending) return
-        val app = getApplication<Application>()
+        val app = LocaleHelper.wrapContext(getApplication<Application>(), _selectedLanguage.value)
         _tweakStatus.value = TweakUiState.Pending(app.getString(R.string.tweak_applying, spec.title))
         val prev = _tweakStates.value[spec.id] ?: false
         if (spec.isSwitch) {
@@ -353,7 +365,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    private fun formatTweakSuccess(app: Application, spec: TweakSpec, result: TweakResult): String {
+    private fun formatTweakSuccess(app: Context, spec: TweakSpec, result: TweakResult): String {
         val diff = if (result.afterValue != null) {
             app.getString(R.string.tweak_diff_fmt, result.beforeValue ?: "?", result.afterValue)
         } else {
@@ -362,7 +374,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         return app.getString(R.string.tweak_done, spec.title, diff)
     }
 
-    private fun formatTweakError(app: Application, spec: TweakSpec, result: TweakResult): String {
+    private fun formatTweakError(app: Context, spec: TweakSpec, result: TweakResult): String {
         return when (result.error) {
             TweakError.GATING_VLINKER_REQUIRED -> app.getString(R.string.tweak_err_vlinker_required)
             TweakError.NO_ECU_RESPONSE -> app.getString(R.string.tweak_err_failed_fmt, spec.title, app.getString(R.string.tweak_err_no_ecu))

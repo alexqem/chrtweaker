@@ -50,8 +50,10 @@ object EcuTweaks {
         @SerializedName("id") val id: String,
         @SerializedName("title") val title: String,
         @SerializedName("title_en") val titleEn: String? = null,
+        @SerializedName("title_ja") val titleJa: String? = null,
         @SerializedName("description") val description: String,
         @SerializedName("description_en") val descriptionEn: String? = null,
+        @SerializedName("description_ja") val descriptionJa: String? = null,
         @SerializedName("ecu") val ecu: String,
         @SerializedName("protocol") val protocol: String,
         @SerializedName("kind") val kind: String,
@@ -67,10 +69,10 @@ object EcuTweaks {
     var ALL: List<TweakSpec> = emptyList()
         private set
 
-    fun loadFromAssets(context: Context) {
+    fun loadFromAssets(context: Context, locale: Locale = Locale.getDefault()) {
         runCatching {
             context.assets.open("tweaks.json").bufferedReader(Charsets.UTF_8).use { reader ->
-                loadFromJson(reader.readText())
+                loadFromJson(reader.readText(), locale)
             }
         }.onFailure { err ->
             Log.e("EcuTweaks", "tweaks.json missing or unparsable — packaging bug", err)
@@ -85,14 +87,24 @@ object EcuTweaks {
     }
 
     fun parseJson(json: String, locale: Locale = Locale.getDefault()): List<TweakSpec> {
-        val useEn = locale.language.equals("en", ignoreCase = true)
+        val lang = locale.language.lowercase(Locale.US)
         val listType = object : TypeToken<List<TweakJsonItem>>() {}.type
         val items: List<TweakJsonItem> = Gson().fromJson(json, listType) ?: return emptyList()
         return items.map { item ->
+            val localizedTitle = when (lang) {
+                "en" -> item.titleEn?.takeIf { it.isNotBlank() } ?: item.title
+                "ja" -> item.titleJa?.takeIf { it.isNotBlank() } ?: item.titleEn?.takeIf { it.isNotBlank() } ?: item.title
+                else -> item.title
+            }
+            val localizedDesc = when (lang) {
+                "en" -> item.descriptionEn?.takeIf { it.isNotBlank() } ?: item.description
+                "ja" -> item.descriptionJa?.takeIf { it.isNotBlank() } ?: item.descriptionEn?.takeIf { it.isNotBlank() } ?: item.description
+                else -> item.description
+            }
             TweakSpec(
                 id = item.id,
-                title = if (useEn && !item.titleEn.isNullOrBlank()) item.titleEn else item.title,
-                description = if (useEn && !item.descriptionEn.isNullOrBlank()) item.descriptionEn else item.description,
+                title = localizedTitle,
+                description = localizedDesc,
                 ecu = item.ecu,
                 protocol = item.protocol,
                 isSwitch = item.kind == "switch",

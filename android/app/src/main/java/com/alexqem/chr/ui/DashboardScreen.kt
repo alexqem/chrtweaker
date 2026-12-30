@@ -25,10 +25,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.alexqem.chr.R
 import com.alexqem.chr.core.ble.AdapterTransport
+import com.alexqem.chr.core.common.LocaleHelper
 import com.alexqem.chr.core.common.VehicleConstants
 import com.alexqem.chr.core.database.SessionEntity
 import com.alexqem.chr.core.model.SensorSample
@@ -58,6 +60,7 @@ fun DashboardScreen(
     val tweakSupported by viewModel.tweakSupported.collectAsState()
     val tweakLogs by viewModel.tweakLogs.collectAsState()
     val selectedProfileId by viewModel.selectedProfileId.collectAsState()
+    val selectedLanguage by viewModel.selectedLanguage.collectAsState()
     val activeProfile by viewModel.activeProfile.collectAsState()
     val allSessions by viewModel.allSessions.collectAsState()
     val selectedHistorySession by viewModel.selectedHistorySession.collectAsState()
@@ -65,6 +68,7 @@ fun DashboardScreen(
 
     var showDevicePicker by remember { mutableStateOf(false) }
     var showProfilePicker by remember { mutableStateOf(false) }
+    var showLangMenu by remember { mutableStateOf(false) }
     var showMisfireDialog by remember { mutableStateOf(false) }
     var activeTab by remember { mutableIntStateOf(0) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -103,6 +107,52 @@ fun DashboardScreen(
                     }
                 },
                 actions = {
+                    Box {
+                        TextButton(
+                            onClick = { showLangMenu = true },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = LocaleHelper.badgeLabel(selectedLanguage),
+                                color = TextPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            Icon(
+                                Icons.Default.ArrowDropDown,
+                                contentDescription = stringResource(R.string.lang_select_desc),
+                                tint = TextSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showLangMenu,
+                            onDismissRequest = { showLangMenu = false },
+                            modifier = Modifier.background(CardBg)
+                        ) {
+                            listOf(
+                                "en" to R.string.lang_en,
+                                "ja" to R.string.lang_ja,
+                                "ru" to R.string.lang_ru
+                            ).forEach { (code, labelRes) ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = stringResource(labelRes),
+                                            color = if (selectedLanguage == code) AccentBlue else TextPrimary,
+                                            fontSize = 13.sp,
+                                            fontWeight = if (selectedLanguage == code) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                    },
+                                    onClick = {
+                                        viewModel.selectLanguage(code)
+                                        showLangMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
                     IconButton(onClick = { viewModel.loadLtftTrends() }) {
                         Icon(Icons.AutoMirrored.Filled.TrendingUp, contentDescription = "Trends", tint = AccentBlue)
                     }
@@ -826,7 +876,8 @@ fun TelemetryCardsGrid(state: LiveSessionState, profile: VehicleProfile, history
                 unit = "",
                 highlight = sample?.fuelStatus == 2.0,
                 highlightColor = OkGreen,
-                icon = Icons.Default.Loop
+                icon = Icons.Default.Loop,
+                valueFontSize = 13.sp
             )
             // Catalyst (shown only when supported / answered)
             if (hasCatalyst) {
@@ -868,6 +919,29 @@ fun TelemetryCardsGrid(state: LiveSessionState, profile: VehicleProfile, history
                 icon = Icons.Default.BatteryChargingFull
             )
         }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // MAF (Airflow)
+            StatCard(
+                modifier = Modifier.weight(1f),
+                title = stringResource(R.string.card_maf_title),
+                sub = stringResource(R.string.card_maf_sub),
+                value = sample?.maf?.let { String.format(Locale.US, "%.2f", it) } ?: "—",
+                unit = "g/s",
+                highlight = false,
+                icon = Icons.Default.Air
+            )
+            // Intake Air Temp (IAT)
+            StatCard(
+                modifier = Modifier.weight(1f),
+                title = stringResource(R.string.card_iat_title),
+                sub = stringResource(R.string.card_iat_sub),
+                value = sample?.iat?.let { String.format(Locale.US, "%.1f", it) } ?: "—",
+                unit = "°C",
+                highlight = false,
+                icon = Icons.Default.DeviceThermostat
+            )
+        }
     }
 }
 
@@ -880,7 +954,8 @@ fun StatCard(
     unit: String,
     highlight: Boolean,
     highlightColor: Color = OkGreen,
-    icon: ImageVector
+    icon: ImageVector,
+    valueFontSize: TextUnit = 14.sp
 ) {
     Card(
         modifier = modifier
@@ -902,13 +977,14 @@ fun StatCard(
                 Text(
                     text = value,
                     color = if (highlight) highlightColor else TextPrimary,
-                    fontSize = 20.sp,
+                    fontSize = valueFontSize,
                     fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1
                 )
                 if (unit.isNotBlank()) {
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(unit, color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(bottom = 2.dp))
+                    Text(unit, color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(bottom = 1.dp))
                 }
             }
             Spacer(modifier = Modifier.height(2.dp))

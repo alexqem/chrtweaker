@@ -73,4 +73,12 @@
     <string name="misfire_total">Всего по цилиндрам: %1$d</string>
     <string name="misfire_cyl1">Цилиндр 1: %1$d</string>
     <string name="misfire_load">Под нагрузкой: %1$d</string>
+    <string name="card_maf_title">MAF (воздух)</string>
+    <string name="card_maf_sub">расход воздуха</string>
+    <string name="card_iat_title">Впуск (IAT)</string>
+    <string name="card_iat_sub">темп. воздуха</string>
+    <string name="lang_en">EN · English</string>
+    <string name="lang_ja">JP · 日本語</string>
+    <string name="lang_ru">RU · Русский</string>
+    <string name="lang_select_desc">Выбор языка</string>
 </resources>
