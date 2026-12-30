@@ -19,6 +19,7 @@ stats/*
 .DS_Store
 .idea/
 .vscode/
+.opencode/
 
 # --- Android / Gradle / Secrets ---
 .gradle/

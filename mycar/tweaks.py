@@ -49,6 +49,10 @@ class TweakSpec:
     requires_vlinker: bool = True
     session_cmd: Optional[str] = None
     verified: bool = True
+    title_en: Optional[str] = None
+    title_ja: Optional[str] = None
+    description_en: Optional[str] = None
+    description_ja: Optional[str] = None
 
 
 def _load_tweaks() -> list[TweakSpec]:
@@ -72,6 +76,10 @@ def _load_tweaks() -> list[TweakSpec]:
             requires_vlinker=bool(item.get("requires_vlinker", True)),
             session_cmd=item.get("session_cmd"),
             verified=bool(item.get("verified", True)),
+            title_en=item.get("title_en"),
+            title_ja=item.get("title_ja"),
+            description_en=item.get("description_en"),
+            description_ja=item.get("description_ja"),
         )
         for item in raw
     ]

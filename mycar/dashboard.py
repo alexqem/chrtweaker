@@ -6,6 +6,7 @@ thread and shuts itself down after DASHBOARD_TTL_S so it never leaks a port.
 """
 
 import asyncio
+import html
 import json
 import threading
 import time
@@ -13,24 +14,56 @@ import uuid
 from collections import deque
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlparse
 
 import uvicorn
-from fastapi import Body, FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi import Body, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from mycar import config, sensors, tweaks
 
 DASHBOARD_TTL_S = 3600  # hard lifetime: 1 hour, then the port is freed
+_LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
-# The page is a self-contained bundle (HTML + CSS + JS); norms are the only
-# thing it cannot know, so they are injected from mycar/config.py — the single
-# source of truth. No norm number is ever hardcoded in the page.
+# Static web bundle directory (CSS, modular JS, and RU/EN/JA i18n dictionary).
+_WEB_DIR = Path(__file__).with_name("web")
+_STATIC_ASSETS: dict[str, str] = {
+    "dashboard.css": "text/css; charset=utf-8",
+    "dashboard.js": "application/javascript; charset=utf-8",
+    "tweaks_hud.js": "application/javascript; charset=utf-8",
+    "i18n.json": "application/json; charset=utf-8",
+}
+_I18N_DICT = json.loads((_WEB_DIR / "i18n.json").read_text(encoding="utf-8"))
+
+
+def _safe_script_json(obj) -> str:
+    """Serialize JSON safely for inline <script> splicing (prevents </script> breakout)."""
+    return json.dumps(obj, ensure_ascii=False).replace("</", "<\\/")
+
+
+def _is_local_host(host_header: str | None) -> bool:
+    if not host_header:
+        return True
+    parsed = urlparse(f"http://{host_header}")
+    return (parsed.hostname or "").lower() in _LOCAL_HOSTS
+
+
+def _is_allowed_origin(origin_header: str | None) -> bool:
+    if not origin_header:
+        return True
+    parsed = urlparse(origin_header)
+    return parsed.scheme in ("http", "https") and (parsed.hostname or "").lower() in _LOCAL_HOSTS
+
+
+# Norms and i18n dictionary are injected from single sources of truth.
 _TEMPLATE = Path(__file__).with_name("dashboard.html").read_text(encoding="utf-8")
 assert "__NORMS_JSON__" in _TEMPLATE, "dashboard.html lost its __NORMS_JSON__ placeholder"
+assert "__I18N_JSON__" in _TEMPLATE, "dashboard.html lost its __I18N_JSON__ placeholder"
 assert "__PROFILE_LABEL__" in _TEMPLATE, "dashboard.html lost its __PROFILE_LABEL__ placeholder"
 PAGE = (_TEMPLATE
-        .replace("__NORMS_JSON__", json.dumps(config.NORMS))
-        .replace("__PROFILE_LABEL__", config.PROFILE["short"]))
+        .replace("__NORMS_JSON__", _safe_script_json(config.NORMS))
+        .replace("__I18N_JSON__", _safe_script_json(_I18N_DICT))
+        .replace("__PROFILE_LABEL__", html.escape(config.PROFILE["short"])))
 
 
 class State:
@@ -71,16 +104,32 @@ class State:
 def make_app(state: State) -> FastAPI:
     app = FastAPI(title="mycar dashboard")
 
+    def _require_local(request: Request):
+        if not _is_local_host(request.headers.get("host")) or not _is_allowed_origin(request.headers.get("origin")):
+            raise HTTPException(status_code=403, detail="Forbidden origin/host")
+
     @app.get("/")
     def index():
         return HTMLResponse(PAGE)
 
+    @app.get("/static/{asset_name}")
+    def static_asset(asset_name: str):
+        mime = _STATIC_ASSETS.get(asset_name)
+        if not mime:
+            raise HTTPException(status_code=404, detail="Not found")
+        return Response(
+            content=(_WEB_DIR / asset_name).read_text(encoding="utf-8"),
+            media_type=mime,
+        )
+
     @app.get("/api/tweaks")
-    def get_tweaks():
+    def get_tweaks(request: Request):
+        _require_local(request)
         return JSONResponse({"tweaks": tweaks.list_tweaks()})
 
     @app.get("/api/tweaks/states")
-    def get_tweak_states():
+    def get_tweak_states(request: Request):
+        _require_local(request)
         _, meta = state.snapshot()
         try:
             res = tweaks.read_all_switches(
@@ -101,7 +150,8 @@ def make_app(state: State) -> FastAPI:
         return JSONResponse(res)
 
     @app.post("/api/tweak")
-    def post_tweak(payload: dict = Body(...)):
+    def post_tweak(request: Request, payload: dict = Body(...)):
+        _require_local(request)
         tweak_id = str(payload.get("id", ""))
         enabled = bool(payload.get("enabled", True))
         if state.elm_send_fn is None:
@@ -123,6 +173,9 @@ def make_app(state: State) -> FastAPI:
 
     @app.websocket("/ws")
     async def ws(sock: WebSocket):
+        if not _is_local_host(sock.headers.get("host")) or not _is_allowed_origin(sock.headers.get("origin")):
+            await sock.close(code=1008)
+            return
         await sock.accept()
         rows, meta = state.snapshot()
         await sock.send_json({

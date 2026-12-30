@@ -42,7 +42,7 @@ jobs:
       - name: Verify i18n and font-floor guards
         run: |
           if grep -rn '[А-Яа-яЁё]' android/app/src/main/java/; then exit 1; fi
-          if grep -nE '\b([0-9]|1[01])\.sp' android/app/src/main/java/com/alexqem/chr/ui/DashboardScreen.kt; then exit 1; fi
+          if grep -rnE 'fontSize\s*=\s*([0-9]|1[01])\.sp' android/app/src/main/java/com/alexqem/chr/ui/; then exit 1; fi
 
       - name: Decode Android release keystore (if configured)
         env:

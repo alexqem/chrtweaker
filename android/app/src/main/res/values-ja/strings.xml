@@ -67,7 +67,7 @@
     <string name="tweak_unsupported">この車両では非対応</string>
     <string name="tweak_unverified">⚠ C-HR未検証 (同プラットフォーム候補)</string>
     <string name="tweak_refresh">状態を更新</string>
-    <string name="misfire_card_title">失火カウンター</string>
+    <string name="misfire_card_title">失火</string>
     <string name="misfire_card_sub">ECM 0x700 · タップして詳細</string>
     <string name="misfire_dialog_title">失火カウンター</string>
     <string name="misfire_total">全気筒合計: %1$d</string>

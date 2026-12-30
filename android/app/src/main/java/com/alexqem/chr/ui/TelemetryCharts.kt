@@ -39,7 +39,7 @@ fun TelemetryChartsSection(history: List<SensorSample>) {
     ) {
         Text(
             text = "LIVE CHARTS",
-            fontSize = 11.sp,
+            fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = 1.sp,
             color = TextSecondary,
@@ -114,7 +114,7 @@ fun TelemetryChartCard(
             if (allValues.isNotEmpty()) {
                 Text(
                     text = String.format(Locale.US, "%.1f .. %.1f", minVal, maxVal),
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace,
                     color = ChartTick
                 )
@@ -144,7 +144,7 @@ fun TelemetryChartCard(
                         } else {
                             s.label
                         },
-                        fontSize = 10.sp,
+                        fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace,
                         color = TextSecondary
                     )
@@ -164,7 +164,7 @@ fun TelemetryChartCard(
             ) {
                 Text(
                     text = "Waiting for telemetry samples...",
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     color = ChartTick
                 )
             }

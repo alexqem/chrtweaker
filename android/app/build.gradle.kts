@@ -68,7 +68,8 @@ android {
         }
     }
     bundle {
-        language { enableSplit = true }
+        // Keep all languages (EN/JA/RU) bundled for instant in-app locale switching
+        language { enableSplit = false }
         density { enableSplit = true }
         abi { enableSplit = true }
     }

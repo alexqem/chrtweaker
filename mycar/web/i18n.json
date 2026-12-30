@@ -1,0 +1,290 @@
+{
+  "ru": {
+    "locale": "ru",
+    "online": "онлайн",
+    "offline": "нет связи",
+    "warming": "прогрев",
+    "warmed": "✔ прогрет",
+    "cold": "❄ Холодный пуск",
+    "warm": "Прогретый",
+    "done": "✓ Завершено",
+    "reset": "↺ сброс вида",
+    "reset_title": "Очистить вид и начать отрисовку с нуля. Логи (CSV/БД) не удаляются — запись продолжается.",
+    "reset_note": "вид очищен · запись продолжается",
+    "tabs": {
+      "telemetry": "Телеметрия",
+      "hud": "HUD",
+      "tweaks": "ECU Tweaks"
+    },
+    "hud": {
+      "keep_screen_on": "Экран не гаснет, пока открыт HUD",
+      "mirror_off": "Зеркало (HUD)",
+      "mirror_on": "Зеркало: ВКЛ",
+      "speed": "Скорость",
+      "rpm": "Обороты",
+      "coolant": "ОЖ",
+      "oil": "Масло",
+      "stft": "STFT",
+      "ltft": "LTFT",
+      "volt": "АКБ",
+      "cvt": "CVT",
+      "unit_kmh": "км/ч"
+    },
+    "tweaks": {
+      "dismiss": "Скрыть",
+      "log_title": "Protocol Debug Log (можно скопировать для разбора)",
+      "copy_log": "Копировать лог",
+      "log_placeholder": "Здесь появятся команды, заголовки ECU и сырые ответы...",
+      "read_ok": "прочитано адаптером",
+      "read_unknown": "не прочитано адаптером",
+      "unsupported": "Не поддерживается на этом авто",
+      "not_read": "Не читалось в этой сессии",
+      "unverified": "⚠ не проверено на C-HR",
+      "execute": "Выполнить",
+      "sending": "⏳ Отправка команды",
+      "load_err": "Не удалось загрузить настройки: ",
+      "req_err": "❌ Ошибка запроса: "
+    },
+    "adapter": {
+      "physical_ok": "ATSH: OK",
+      "clone_7df": "ATSH: clone (7DF)",
+      "title_ok": "Физическая адресация ATSH поддерживается",
+      "title_clone": "Только функциональный режим 7DF (стандартная Mode-01 телеметрия)"
+    },
+    "chips": {
+      "idle": "Нормы: ХХ CVT {lo}–{hi} rpm",
+      "ect": "ECT рабочее окно {lo}–{hi} °C",
+      "trims": "Тримы ±{hi} %",
+      "rail": "Рампа D-4T ХХ {lo}–{hi} kPa",
+      "thermo": "Термостат откр. {lo}–{hi} °C"
+    },
+    "footer": "Логи: logs/*.csv · сводка: stats/*_summary.md · нормы: docs/03 · карта PID машины: docs/08",
+    "loop": {
+      "1": "OPEN · прогрев",
+      "2": "CLOSED",
+      "4": "OPEN · нагрузка",
+      "8": "OPEN · сбой",
+      "16": "CLOSED · сбой"
+    },
+    "stats": [
+      ["Двигатель", "холостой ход"],
+      ["ОЖ", "coolant"],
+      ["Прогрев", "скорость ОЖ"],
+      ["Масло", "oil_temp"],
+      ["Катализатор", "catalyst"],
+      ["Петля", "fuel_status"],
+      ["Время сессии", "от старта"],
+      ["MAF", "расход воздуха"],
+      ["Коррекции", "STFT / LTFT"],
+      ["Бортсеть", "voltage"]
+    ],
+    "charts": [
+      "Температуры, °C",
+      "Обороты, rpm",
+      "Воздух, MAF г/с",
+      "Топливные коррекции, %",
+      "Катализатор, °C",
+      "Бортсеть, V"
+    ],
+    "series": {
+      "coolant": "ОЖ",
+      "oil": "Масло",
+      "iat": "IAT",
+      "thermo": "термостат",
+      "idle_norm": "ХХ-норма",
+      "catalyst": "Катализатор °C"
+    }
+  },
+  "en": {
+    "locale": "en-US",
+    "online": "online",
+    "offline": "offline",
+    "warming": "warming",
+    "warmed": "✔ warmed",
+    "cold": "❄ Cold Start",
+    "warm": "Warm",
+    "done": "✓ Finished",
+    "reset": "↺ reset view",
+    "reset_title": "Clear chart view and plot from now. Logs (CSV/DB) are preserved — recording continues.",
+    "reset_note": "view cleared · recording continues",
+    "tabs": {
+      "telemetry": "Live Telemetry",
+      "hud": "HUD",
+      "tweaks": "ECU Tweaks"
+    },
+    "hud": {
+      "keep_screen_on": "Screen stays awake while HUD is open",
+      "mirror_off": "Mirror (HUD)",
+      "mirror_on": "Mirror: ON",
+      "speed": "Speed",
+      "rpm": "RPM",
+      "coolant": "Coolant",
+      "oil": "Oil",
+      "stft": "STFT",
+      "ltft": "LTFT",
+      "volt": "Battery",
+      "cvt": "CVT",
+      "unit_kmh": "km/h"
+    },
+    "tweaks": {
+      "dismiss": "Dismiss",
+      "log_title": "Protocol Debug Log (copy & paste if needed)",
+      "copy_log": "Copy Log",
+      "log_placeholder": "Commands, ECU headers, and raw responses will appear here...",
+      "read_ok": "read from adapter",
+      "read_unknown": "not read from adapter",
+      "unsupported": "Not supported on this vehicle",
+      "not_read": "Not read in this session",
+      "unverified": "⚠ unverified on C-HR",
+      "execute": "Execute",
+      "sending": "⏳ Sending command",
+      "load_err": "Failed to load tweaks: ",
+      "req_err": "❌ Request failed: "
+    },
+    "adapter": {
+      "physical_ok": "ATSH: OK",
+      "clone_7df": "ATSH: clone (7DF)",
+      "title_ok": "Physical ATSH supported",
+      "title_clone": "Functional 7DF mode only (standard Mode-01 telemetry)"
+    },
+    "chips": {
+      "idle": "Norms: CVT Idle {lo}–{hi} rpm",
+      "ect": "ECT operating {lo}–{hi} °C",
+      "trims": "Trims ±{hi} %",
+      "rail": "D-4T Rail Idle {lo}–{hi} kPa",
+      "thermo": "Thermostat open {lo}–{hi} °C"
+    },
+    "footer": "Logs: logs/*.csv · summary: stats/*_summary.md · norms: docs/03 · PID map: docs/08",
+    "loop": {
+      "1": "OPEN · warm-up",
+      "2": "CLOSED",
+      "4": "OPEN · load",
+      "8": "OPEN · fault",
+      "16": "CLOSED · fault"
+    },
+    "stats": [
+      ["Engine", "idle"],
+      ["Coolant", "coolant"],
+      ["Warm-up", "ECT rate"],
+      ["Oil", "oil_temp"],
+      ["Catalyst", "catalyst"],
+      ["Fuel Loop", "fuel_status"],
+      ["Session", "elapsed"],
+      ["MAF", "mass air flow"],
+      ["Fuel Trims", "STFT / LTFT"],
+      ["Battery", "voltage"]
+    ],
+    "charts": [
+      "Temperatures, °C",
+      "Engine Speed, rpm",
+      "Airflow, MAF g/s",
+      "Fuel Trims, %",
+      "Catalyst, °C",
+      "12V System, V"
+    ],
+    "series": {
+      "coolant": "Coolant",
+      "oil": "Oil",
+      "iat": "IAT",
+      "thermo": "thermostat",
+      "idle_norm": "idle norm",
+      "catalyst": "Catalyst °C"
+    }
+  },
+  "ja": {
+    "locale": "ja-JP",
+    "online": "接続中",
+    "offline": "未接続",
+    "warming": "暖機中",
+    "warmed": "✔ 暖機済",
+    "cold": "❄ 冷間始動",
+    "warm": "暖機済",
+    "done": "✓ 完了",
+    "reset": "↺ 表示リセット",
+    "reset_title": "表示のみクリアして再描画します。ログ（CSV/DB）は削除されず記録を継続します。",
+    "reset_note": "表示クリア · 記録継続中",
+    "tabs": {
+      "telemetry": "テレメトリ",
+      "hud": "HUD",
+      "tweaks": "ECU設定"
+    },
+    "hud": {
+      "keep_screen_on": "HUD表示中は画面スリープを防止します",
+      "mirror_off": "反転 (HUD)",
+      "mirror_on": "反転: ON",
+      "speed": "車速",
+      "rpm": "回転数",
+      "coolant": "水温",
+      "oil": "油温",
+      "stft": "STFT",
+      "ltft": "LTFT",
+      "volt": "電圧",
+      "cvt": "CVT",
+      "unit_kmh": "km/h"
+    },
+    "tweaks": {
+      "dismiss": "閉じる",
+      "log_title": "プロトコルログ（解析用にコピー可能）",
+      "copy_log": "ログコピー",
+      "log_placeholder": "送信コマンド、ECUヘッダ、生レスポンスが表示されます...",
+      "read_ok": "アダプタ読込済",
+      "read_unknown": "未読込",
+      "unsupported": "この車両では非対応",
+      "not_read": "このセッションで未読込",
+      "unverified": "⚠ C-HR未検証",
+      "execute": "実行",
+      "sending": "⏳ コマンド送信中",
+      "load_err": "設定の読込に失敗: ",
+      "req_err": "❌ 通信エラー: "
+    },
+    "adapter": {
+      "physical_ok": "ATSH: OK",
+      "clone_7df": "ATSH: clone (7DF)",
+      "title_ok": "物理ATSHアドレッシング対応",
+      "title_clone": "機能7DFモードのみ（標準Mode-01テレメトリ）"
+    },
+    "chips": {
+      "idle": "基準: CVTアイドル {lo}–{hi} rpm",
+      "ect": "水温適正 {lo}–{hi} °C",
+      "trims": "燃料補正 ±{hi} %",
+      "rail": "D-4T燃圧 {lo}–{hi} kPa",
+      "thermo": "サーモ開弁 {lo}–{hi} °C"
+    },
+    "footer": "ログ: logs/*.csv · 要約: stats/*_summary.md · 基準: docs/03 · PID一覧: docs/08",
+    "loop": {
+      "1": "OPEN · 暖機中",
+      "2": "CLOSED",
+      "4": "OPEN · 負荷",
+      "8": "OPEN · 異常",
+      "16": "CLOSED · 異常"
+    },
+    "stats": [
+      ["エンジン", "アイドル"],
+      ["水温", "coolant"],
+      ["昇温速度", "水温変化"],
+      ["油温", "oil_temp"],
+      ["触媒", "catalyst"],
+      ["燃料ループ", "fuel_status"],
+      ["経過時間", "開始から"],
+      ["MAF", "吸入空気量"],
+      ["燃料補正", "STFT / LTFT"],
+      ["電圧", "voltage"]
+    ],
+    "charts": [
+      "温度, °C",
+      "回転数, rpm",
+      "吸入空気量, MAF g/s",
+      "燃料補正, %",
+      "触媒温度, °C",
+      "バッテリー, V"
+    ],
+    "series": {
+      "coolant": "水温",
+      "oil": "油温",
+      "iat": "吸気温",
+      "thermo": "サーモ",
+      "idle_norm": "アイドル基準",
+      "catalyst": "触媒 °C"
+    }
+  }
+}

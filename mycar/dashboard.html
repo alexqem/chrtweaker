@@ -4,301 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>C-HR NGX10 · Cold Start Telemetry</title>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-<style>
-  :root {
-    --background: #09090b;
-    --foreground: #f4f4f5;
-    --card: #111114;
-    --card-foreground: #f4f4f5;
-    --secondary: #18181b;
-    --secondary-foreground: #d4d4d8;
-    --muted: #18181b;
-    --muted-foreground: #94949e;
-    --border: #27272a;
-    --border-subtle: #1e1e22;
-    --radius: 8px;
-    --radius-sm: 6px;
-
-    /* Semantic Sensor Accents */
-    --coolant: #38bdf8;
-    --oil: #fb923c;
-    --iat: #4ade80;
-    --rpm: #f87171;
-    --maf: #60a5fa;
-    --cat: #a3e635;
-    --stft: #f43f5e;
-    --ltft: #f97316;
-    --volt: #2dd4bf;
-    --ok: #22c55e;
-    --info: #3b82f6;
-    --warn: #eab308;
-    --cold: #fdba74;
-    --warm: #7dd3fc;
-    --on: #86efac;
-    --border-hover: #3f3f46;
-
-    /* Chart chrome (single source: JS reads these tokens, never raw hex) */
-    --chart-legend: #a1a1aa;
-    --chart-tick: #71717a;
-    --chart-grid: rgba(255, 255, 255, 0.04);
-    --chart-band: rgba(255, 255, 255, 0.2);
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    background: var(--background);
-    color: var(--foreground);
-    font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    -webkit-font-smoothing: antialiased;
-  }
-  .wrap {
-    max-width: 1200px;
-    margin: 0 auto;
-    padding: 20px 20px 48px;
-  }
-
-  /* Header */
-  header {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
-    padding-bottom: 16px;
-    border-bottom: 1px solid var(--border-subtle);
-    margin-bottom: 16px;
-  }
-  header h1 {
-    font-size: 14.5px;
-    margin: 0;
-    font-weight: 600;
-    letter-spacing: -0.01em;
-    color: var(--foreground);
-  }
-  .spacer { flex: 1; }
-
-  /* Badges & Buttons (shadcn style) */
-  .badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 3px 9px;
-    border-radius: var(--radius-sm);
-    font-size: 12px;
-    font-weight: 500;
-    border: 1px solid var(--border);
-    background: var(--card);
-    color: var(--secondary-foreground);
-    line-height: 1.2;
-  }
-  .badge.cold {
-    color: var(--cold);
-    border-color: rgba(249, 115, 22, 0.35);
-    background: rgba(249, 115, 22, 0.08);
-  }
-  .badge.warm {
-    color: var(--warm);
-    border-color: rgba(56, 189, 248, 0.35);
-    background: rgba(56, 189, 248, 0.08);
-  }
-  .badge.on {
-    color: var(--on);
-    border-color: rgba(34, 197, 94, 0.35);
-    background: rgba(34, 197, 94, 0.08);
-  }
-  .badge.off {
-    color: var(--muted-foreground);
-  }
-
-  .status-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--muted-foreground);
-    transition: background 0.2s ease;
-  }
-  .badge.on .status-dot {
-    background: var(--ok);
-  }
-
-  .btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    height: 26px;
-    padding: 0 10px;
-    border-radius: var(--radius-sm);
-    font-size: 11.5px;
-    font-weight: 500;
-    border: 1px solid var(--border);
-    background: var(--card);
-    color: var(--secondary-foreground);
-    cursor: pointer;
-    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-  }
-  .btn:hover {
-    background: var(--secondary);
-    color: var(--foreground);
-    border-color: var(--muted-foreground);
-  }
-  .reset-note {
-    font-size: 12px;
-    color: var(--ok);
-    opacity: 0;
-    transition: opacity 0.3s ease;
-    margin-left: 4px;
-  }
-
-  /* Grid Layout */
-  .grid { display: grid; gap: 10px; }
-  .cards { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
-  .charts { grid-template-columns: repeat(auto-fit, minmax(350px, 1fr)); margin-top: 12px; }
-
-  /* Card Component */
-  .card {
-    background: var(--card);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 12px 14px;
-    transition: border-color 0.15s ease;
-  }
-  .card:hover {
-    border-color: var(--border-hover);
-  }
-
-  /* Stat Card (shadcn metric pattern) */
-  .stat {
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    min-height: 84px;
-  }
-  .stat-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 6px;
-  }
-  .stat-title {
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--muted-foreground);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-  }
-  .stat .ic {
-    color: var(--muted-foreground);
-    display: flex;
-    align-items: center;
-  }
-  .stat-val {
-    font-size: 14px;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    letter-spacing: -0.02em;
-    color: var(--foreground);
-    line-height: 1.25;
-  }
-  .stat-val small {
-    font-size: 11.5px;
-    color: var(--muted-foreground);
-    font-weight: 400;
-    margin-left: 3px;
-  }
-  .stat-sub {
-    font-size: 12px;
-    color: var(--muted-foreground);
-    margin-top: 4px;
-  }
-  .stat.hi .stat-val {
-    color: var(--warn);
-  }
-
-  /* Chart Card */
-  .chart-card {
-    padding: 14px;
-  }
-  .chart-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 10px;
-  }
-  .chart-header h2 {
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--secondary-foreground);
-    margin: 0;
-    letter-spacing: 0.01em;
-  }
-  .chart-header .ic {
-    color: var(--muted-foreground);
-    display: flex;
-    align-items: center;
-  }
-  .chart-body {
-    position: relative;
-    height: 195px;
-  }
-
-  /* Norm Chips */
-  .chips {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-    margin-top: 16px;
-    padding-top: 12px;
-    border-top: 1px solid var(--border-subtle);
-  }
-  .chip {
-    font-size: 12px;
-    color: var(--muted-foreground);
-    background: var(--card);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
-    padding: 3px 8px;
-  }
-
-  /* Footer */
-  footer {
-    color: var(--muted-foreground);
-    font-size: 12px;
-    margin-top: 12px;
-  }
-  /* Tabs & ECU Tweaker Tweaks */
-  .tabs { display: flex; gap: 8px; margin-bottom: 16px; border-bottom: 1px solid var(--border-subtle); padding-bottom: 10px; }
-  .hud-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
-  .hud-card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; }
-  .hud-label { font-size: 12px; font-weight: 600; color: var(--muted-foreground); text-transform: uppercase; letter-spacing: .04em; }
-  .hud-val { font-size: 36px; font-weight: 700; font-family: monospace; margin-top: 6px; }
-  .hud-unit { font-size: 13px; color: var(--muted-foreground); margin-left: 4px; }
-  .tab-btn { background: var(--secondary); color: var(--muted-foreground); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 6px 14px; font-size: 12px; font-weight: 600; cursor: pointer; }
-  .tab-btn.active { background: var(--foreground); color: var(--background); border-color: var(--foreground); }
-  .tweak-banner { display: none; padding: 10px 14px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--card); margin-bottom: 14px; font-size: 12px; }
-  .tweak-banner.show { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  .tweak-banner.ok { border-color: var(--ok); color: var(--on); }
-  .tweak-banner.err { border-color: var(--stft); color: var(--stft); }
-  .tweak-banner.busy { border-color: var(--coolant); color: var(--coolant); }
-  .tweak-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; margin-bottom: 18px; }
-  .tweak-card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-  .tweak-title { font-weight: 600; font-size: 13px; color: var(--foreground); display: flex; align-items: center; gap: 6px; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
-  .dot-read { background: var(--info); }            /* действительно прочитано адаптером */
-  .dot-unknown { background: var(--muted-foreground); opacity: 0.5; }
-  .tweak-desc { font-size: 12px; color: var(--muted-foreground); margin-top: 2px; }
-  .tweak-meta { font-size: 10px; font-family: monospace; color: var(--chart-tick); margin-top: 4px; }
-  .tweak-btn { background: var(--secondary); color: var(--foreground); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
-  .tweak-btn:hover { border-color: var(--border-hover); }
-  .switch { position: relative; display: inline-block; width: 38px; height: 22px; flex-shrink: 0; }
-  .switch input { opacity: 0; width: 0; height: 0; }
-  .slider { position: absolute; cursor: pointer; inset: 0; background: var(--secondary); border: 1px solid var(--border); border-radius: 22px; transition: .2s; }
-  .slider:before { position: absolute; content: ""; height: 14px; width: 14px; left: 3px; bottom: 3px; background: var(--muted-foreground); border-radius: 50%; transition: .2s; }
-  input:checked + .slider { background: rgba(34,197,94,0.2); border-color: var(--ok); }
-  input:checked + .slider:before { transform: translateX(16px); background: var(--ok); }
-  .debug-box { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; }
-  .debug-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--muted-foreground); }
-  .debug-log { width: 100%; min-height: 120px; background: var(--background); color: var(--foreground); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 8px; font: 12px/1.45 monospace; resize: vertical; }
-</style>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" integrity="sha384-9nhczxUqK87bcKHh20fSQcTGD4qq5GhayNYSYWqwBkINBhOfQLg/P5HG5lF1urn4" crossorigin="anonymous"></script>
+<link rel="stylesheet" href="/static/dashboard.css">
 </head>
 <body>
 <div class="wrap">
@@ -315,624 +22,90 @@
       <option value="ja">JP</option>
       <option value="ru">RU</option>
     </select>
-    <button class="btn" id="reset" title="Очистить вид и начать отрисовку с нуля. Логи (CSV/БД) не удаляются — запись продолжается.">↺ сброс вида</button>
+    <button class="btn" id="reset">↺ сброс вида</button>
     <span class="reset-note" id="reset-note"></span>
   </header>
 
   <div class="tabs">
-    <button class="tab-btn active" onclick="switchTab('telemetry', this)">Live Telemetry</button>
-    <button class="tab-btn" onclick="switchTab('hud', this)">HUD</button>
-    <button class="tab-btn" onclick="switchTab('tweaks', this)">ECU Tweaks</button>
+    <button class="tab-btn active" data-tab="telemetry">Live Telemetry</button>
+    <button class="tab-btn" data-tab="hud">HUD</button>
+    <button class="tab-btn" data-tab="tweaks">ECU Tweaks</button>
   </div>
 
   <div id="tab-hud" style="display:none">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-      <span style="font-size:12px;color:var(--muted-foreground);">Экран не гаснет, пока открыт HUD</span>
-      <button class="tab-btn" id="hud-mirror-btn" onclick="toggleHudMirror()">Зеркало (HUD)</button>
+    <div class="hud-bar">
+      <span class="hud-note" id="hud-note"></span>
+      <button class="tab-btn" id="hud-mirror-btn"></button>
     </div>
     <div class="hud-grid" id="hud-grid">
-      <div class="hud-card"><div class="hud-label">Скорость</div><div class="hud-val" style="color:var(--maf)" id="hud-speed">—<span class="hud-unit">км/ч</span></div></div>
-      <div class="hud-card"><div class="hud-label">Обороты</div><div class="hud-val" style="color:var(--rpm)" id="hud-rpm">—<span class="hud-unit">RPM</span></div></div>
-      <div class="hud-card"><div class="hud-label">ОЖ</div><div class="hud-val" style="color:var(--coolant)" id="hud-coolant">—<span class="hud-unit">°C</span></div></div>
-      <div class="hud-card"><div class="hud-label">Масло</div><div class="hud-val" style="color:var(--oil)" id="hud-oil">—<span class="hud-unit">°C</span></div></div>
-      <div class="hud-card"><div class="hud-label">STFT</div><div class="hud-val" style="color:var(--stft)" id="hud-stft">—<span class="hud-unit">%</span></div></div>
-      <div class="hud-card"><div class="hud-label">LTFT</div><div class="hud-val" style="color:var(--ltft)" id="hud-ltft">—<span class="hud-unit">%</span></div></div>
-      <div class="hud-card"><div class="hud-label">АКБ</div><div class="hud-val" style="color:var(--volt)" id="hud-volt">—<span class="hud-unit">V</span></div></div>
-      <div class="hud-card"><div class="hud-label">CVT</div><div class="hud-val" style="color:var(--cat)" id="hud-cvt">—<span class="hud-unit">°C</span></div></div>
+      <div class="hud-card"><div class="hud-label" data-hud-label="speed"></div><div class="hud-val" style="color:var(--maf)" id="hud-speed">—</div></div>
+      <div class="hud-card"><div class="hud-label" data-hud-label="rpm"></div><div class="hud-val" style="color:var(--rpm)" id="hud-rpm">—</div></div>
+      <div class="hud-card"><div class="hud-label" data-hud-label="coolant"></div><div class="hud-val" style="color:var(--coolant)" id="hud-coolant">—</div></div>
+      <div class="hud-card"><div class="hud-label" data-hud-label="oil"></div><div class="hud-val" style="color:var(--oil)" id="hud-oil">—</div></div>
+      <div class="hud-card"><div class="hud-label" data-hud-label="stft"></div><div class="hud-val" style="color:var(--stft)" id="hud-stft">—</div></div>
+      <div class="hud-card"><div class="hud-label" data-hud-label="ltft"></div><div class="hud-val" style="color:var(--ltft)" id="hud-ltft">—</div></div>
+      <div class="hud-card"><div class="hud-label" data-hud-label="volt"></div><div class="hud-val" style="color:var(--volt)" id="hud-volt">—</div></div>
+      <div class="hud-card"><div class="hud-label" data-hud-label="cvt"></div><div class="hud-val" style="color:var(--cat)" id="hud-cvt">—</div></div>
     </div>
   </div>
 
   <div id="tab-tweaks" style="display:none">
     <div id="tweak-banner" class="tweak-banner">
       <span id="tweak-banner-text"></span>
-      <button class="tweak-btn" onclick="document.getElementById('tweak-banner').classList.remove('show')">Dismiss</button>
+      <button class="tweak-btn" id="tweak-dismiss-btn">Dismiss</button>
     </div>
     <div id="tweak-grid" class="tweak-grid"></div>
     <div class="debug-box">
       <div class="debug-head">
-        <span>Protocol Debug Log (copy &amp; paste to LLM if needed)</span>
-        <button class="tweak-btn" onclick="copyTweakLog()">Copy Log</button>
+        <span id="tweak-log-title">Protocol Debug Log</span>
+        <button class="tweak-btn" id="tweak-copy-btn">Copy Log</button>
       </div>
-      <textarea id="tweak-log" class="debug-log" readonly placeholder="Commands, ECU headers, and raw responses will appear here..."></textarea>
+      <textarea id="tweak-log" class="debug-log" readonly></textarea>
     </div>
   </div>
 
   <div id="tab-telemetry">
+    <div class="grid cards" id="stats"></div>
 
-  <div class="grid cards" id="stats"></div>
+    <div class="grid charts">
+      <div class="card chart-card">
+        <div class="chart-header"><h2></h2><span class="ic" data-ic="temp"></span></div>
+        <div class="chart-body"><canvas id="chTemps"></canvas></div>
+      </div>
+      <div class="card chart-card">
+        <div class="chart-header"><h2></h2><span class="ic" data-ic="engine"></span></div>
+        <div class="chart-body"><canvas id="chRpm"></canvas></div>
+      </div>
+      <div class="card chart-card">
+        <div class="chart-header"><h2></h2><span class="ic" data-ic="air"></span></div>
+        <div class="chart-body"><canvas id="chAir"></canvas></div>
+      </div>
+      <div class="card chart-card">
+        <div class="chart-header"><h2></h2><span class="ic" data-ic="trim"></span></div>
+        <div class="chart-body"><canvas id="chTrims"></canvas></div>
+      </div>
+      <div class="card chart-card">
+        <div class="chart-header"><h2></h2><span class="ic" data-ic="temp"></span></div>
+        <div class="chart-body"><canvas id="chCat"></canvas></div>
+      </div>
+      <div class="card chart-card">
+        <div class="chart-header"><h2></h2><span class="ic" data-ic="batt"></span></div>
+        <div class="chart-body"><canvas id="chVolt"></canvas></div>
+      </div>
+    </div>
 
-  <div class="grid charts">
-    <div class="card chart-card">
-      <div class="chart-header">
-        <h2>Температуры, °C</h2>
-        <span class="ic" data-ic="temp"></span>
-      </div>
-      <div class="chart-body"><canvas id="chTemps"></canvas></div>
-    </div>
-    <div class="card chart-card">
-      <div class="chart-header">
-        <h2>Обороты, rpm</h2>
-        <span class="ic" data-ic="engine"></span>
-      </div>
-      <div class="chart-body"><canvas id="chRpm"></canvas></div>
-    </div>
-    <div class="card chart-card">
-      <div class="chart-header">
-        <h2>Воздух, MAF г/с</h2>
-        <span class="ic" data-ic="air"></span>
-      </div>
-      <div class="chart-body"><canvas id="chAir"></canvas></div>
-    </div>
-    <div class="card chart-card">
-      <div class="chart-header">
-        <h2>Топливные коррекции, %</h2>
-        <span class="ic" data-ic="trim"></span>
-      </div>
-      <div class="chart-body"><canvas id="chTrims"></canvas></div>
-    </div>
-    <div class="card chart-card">
-      <div class="chart-header">
-        <h2>Катализатор, °C</h2>
-        <span class="ic" data-ic="temp"></span>
-      </div>
-      <div class="chart-body"><canvas id="chCat"></canvas></div>
-    </div>
-    <div class="card chart-card">
-      <div class="chart-header">
-        <h2>Бортсеть, V</h2>
-        <span class="ic" data-ic="batt"></span>
-      </div>
-      <div class="chart-body"><canvas id="chVolt"></canvas></div>
-    </div>
+    <div class="chips" id="chips"></div>
+    <footer id="footer-text"></footer>
   </div>
-
-  <div class="chips" id="chips"></div>
-  <footer>Логи: logs/*.csv · сводка: stats/*_summary.md · нормы: docs/03 · карта PID машины: docs/08</footer>
 </div>
 
 <script>
-/* ===== 0. Config: norms are injected by dashboard.py from mycar/config.py —
-   single source of truth; the placeholder literal on the next line is
-   substituted at serve time, so numbers are never hardcoded twice. ===== */
-const NORMS = __NORMS_JSON__;   // substituted by dashboard.py from mycar/config.py
-const RECONNECT_MS = 2000;   // websocket reconnect delay
-const RESET_NOTE_MS = 3500;  // how long the reset confirmation stays visible
-const RATE_WINDOW_S = 60;    // coolant-rate window: °C per last minute
-const LOOP_CLOSED = 2;       // SAE J1979 fuel-system status: closed loop
-
-// Norm values used by charts/chips — destructured once, never re-hardcoded
-const [TH_LO, TH_HI] = NORMS.thermostat_open_c;
-const [IDLE_LO, IDLE_HI] = NORMS.idle_rpm_cvt;
-const [TRIM_LO, TRIM_HI] = NORMS.stft_ltft_normal_pct;
-const [ECT_LO, ECT_HI] = NORMS.warm_coolant_c;
-const [RAIL_LO, RAIL_HI] = NORMS.fuel_pressure_idle_kpa;
-
-/* ===== 1. SVG Icons (KISS / DRY, 25×25 view) ===== */
-const ICONS = {
-  temp:   '<path d="M12.5 4v9.2a4 4 0 1 1-3 0V4a1.5 1.5 0 0 1 3 0Z"/><circle cx="11" cy="17.2" r="1.7"/>',
-  engine: '<path d="M6.5 8h4V6h4v2h3.5l3 3v6.5h-4l-2.5 2.5H8L5.5 17H4v-6h2.5Z"/><path d="M10 12h5M4.5 11H2.8M20 12h2.2"/>',
-  clock:  '<circle cx="12.5" cy="12.5" r="8.5"/><path d="M12.5 7.5v5l3.4 2"/>',
-  air:    '<path d="M3 9h11a3 3 0 1 0-3-3M3 13h15a3 3 0 1 1-3 3M3 17h7"/>',
-  trim:   '<path d="M4 8h17M4 17h17"/><circle cx="9" cy="8" r="2.4"/><circle cx="16" cy="17" r="2.4"/>',
-  batt:   '<rect x="3" y="8" width="17" height="9.5" rx="2"/><path d="M20.5 11v3.5M7.5 11v3.5M11 11v3.5"/>',
-  oil:    '<path d="M12.5 3.5S6.5 10 6.5 14.3a6 6 0 0 0 12 0C18.5 10 12.5 3.5 12.5 3.5Z"/>',
+window.CHR_CONFIG = {
+  norms: __NORMS_JSON__,
+  i18n: __I18N_JSON__
 };
-function renderIcon(key, size = 16) {
-  const p = ICONS[key] || '';
-  return `<svg width="${size}" height="${size}" viewBox="0 0 25 25" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
-}
-document.querySelectorAll('.chart-header .ic').forEach(el => {
-  el.innerHTML = renderIcon(el.dataset.ic, 15);
-});
-
-/* ===== 2. Formatting & i18n Helpers (RU / EN / JP) ===== */
-const I18N = {
-  ru: {
-    locale: 'ru', online: 'онлайн', offline: 'нет связи', warming: 'прогрев', warmed: '✔ прогрет',
-    cold: '❄ Холодный пуск', warm: 'Прогретый', done: '✓ Завершено', reset: '↺ сброс вида',
-    loop: { 1: 'OPEN · прогрев', 2: 'CLOSED', 4: 'OPEN · нагрузка', 8: 'OPEN · сбой', 16: 'CLOSED · сбой' },
-    stats: [
-      ['Двигатель', 'холостой ход'], ['ОЖ', 'coolant'], ['Прогрев', 'скорость ОЖ'],
-      ['Масло', 'oil_temp'], ['Катализатор', 'catalyst'], ['Петля', 'fuel_status'],
-      ['Время сессии', 'от старта'], ['MAF', 'расход воздуха'], ['Коррекции', 'STFT / LTFT'], ['Бортсеть', 'voltage']
-    ],
-    charts: ['Температуры, °C', 'Обороты, rpm', 'Воздух, MAF г/с', 'Топливные коррекции, %', 'Катализатор, °C', 'Бортсеть, V'],
-  },
-  en: {
-    locale: 'en-US', online: 'online', offline: 'offline', warming: 'warming', warmed: '✔ warmed',
-    cold: '❄ Cold Start', warm: 'Warm', done: '✓ Finished', reset: '↺ reset view',
-    loop: { 1: 'OPEN · warm-up', 2: 'CLOSED', 4: 'OPEN · load', 8: 'OPEN · fault', 16: 'CLOSED · fault' },
-    stats: [
-      ['Engine', 'idle'], ['Coolant', 'coolant'], ['Warm-up', 'ECT rate'],
-      ['Oil', 'oil_temp'], ['Catalyst', 'catalyst'], ['Fuel Loop', 'fuel_status'],
-      ['Session', 'elapsed'], ['MAF', 'mass air flow'], ['Fuel Trims', 'STFT / LTFT'], ['Battery', 'voltage']
-    ],
-    charts: ['Temperatures, °C', 'Engine Speed, rpm', 'Airflow, MAF g/s', 'Fuel Trims, %', 'Catalyst, °C', '12V System, V'],
-  },
-  ja: {
-    locale: 'ja-JP', online: '接続中', offline: '未接続', warming: '暖機中', warmed: '✔ 暖機済',
-    cold: '❄ 冷間始動', warm: '暖機済', done: '✓ 完了', reset: '↺ 表示リセット',
-    loop: { 1: 'OPEN · 暖機中', 2: 'CLOSED', 4: 'OPEN · 負荷', 8: 'OPEN · 異常', 16: 'CLOSED · 異常' },
-    stats: [
-      ['エンジン', 'アイドル'], ['水温', 'coolant'], ['昇温速度', '水温変化'],
-      ['油温', 'oil_temp'], ['触媒', 'catalyst'], ['燃料ループ', 'fuel_status'],
-      ['経過時間', '開始から'], ['MAF', '吸入空気量'], ['燃料補正', 'STFT / LTFT'], ['電圧', 'voltage']
-    ],
-    charts: ['温度, °C', '回転数, rpm', '吸入空気量, MAF g/s', '燃料補正, %', '触媒温度, °C', 'バッテリー, V'],
-  },
-};
-let curLang = (localStorage.getItem('chr_lang') || 'ru');
-if (!I18N[curLang]) curLang = 'ru';
-const tr = () => I18N[curLang];
-
-const fmt = (v, d = 1) => v == null || isNaN(v) ? '—' : (Math.round(v * 10 ** d) / 10 ** d).toLocaleString(tr().locale);
-const mmss = s => {
-  s = Math.max(0, Math.round(s));
-  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-};
-const loopLabel = v => v == null ? '—' : (tr().loop[v] || `#${v}`);
-
-/* ===== 3. Stat Cards ===== */
-const STATS = [
-  { ic: 'engine', title: 'Двигатель', sub: 'холостой ход', unit: 'rpm', val: c => fmt(c.rpm, 0) },
-  { ic: 'temp', title: 'ОЖ', sub: 'coolant', unit: '°C', val: c => fmt(c.coolant),
-    hi: c => c.coolant != null && c.coolant >= NORMS.warm_target_c },
-  { ic: 'temp', title: 'Прогрев', sub: 'скорость ОЖ', unit: '°C/мин',
-    val: c => c._rate == null ? '—' : (c._rate >= 0 ? '+' : '') + fmt(c._rate) },
-  { ic: 'oil', title: 'Масло', sub: 'oil_temp', unit: '°C', val: c => fmt(c.oil_temp) },
-  { ic: 'temp', title: 'Катализатор', sub: 'catalyst', unit: '°C', val: c => fmt(c.catalyst, 0) },
-  { ic: 'engine', title: 'Петля', sub: 'fuel_status', unit: '', val: c => loopLabel(c.fuel_status),
-    hi: c => c.fuel_status === LOOP_CLOSED },
-  { ic: 'clock', title: 'Время сессии', sub: 'от старта', unit: '', val: c => mmss(c.ts) },
-  { ic: 'air', title: 'MAF', sub: 'maf', unit: 'g/s', val: c => fmt(c.maf) },
-  { ic: 'trim', title: 'Коррекции', sub: 'STFT / LTFT', unit: '%',
-    val: c => c.stft == null ? '—' : `${fmt(c.stft)} / ${fmt(c.ltft)}` },
-  { ic: 'batt', title: 'Бортсеть', sub: 'voltage', unit: 'V', val: c => fmt(c.voltage) },
-];
-
-const statsEl = document.getElementById('stats');
-statsEl.innerHTML = STATS.map((s, i) => `
-  <div class="card stat" id="st${i}">
-    <div class="stat-header">
-      <span class="stat-title">${s.title}</span>
-      <span class="ic">${renderIcon(s.ic, 14)}</span>
-    </div>
-    <div class="stat-val">—</div>
-    <div class="stat-sub">${s.sub}${s.unit ? ' · ' + s.unit : ''}</div>
-  </div>`).join('');
-
-/* ===== 4. Norm Chips (generated from NORMS — never hardcoded) ===== */
-document.getElementById('chips').innerHTML = [
-  `Нормы: ХХ CVT ${IDLE_LO}–${IDLE_HI} rpm`,
-  `ECT рабочее окно ${ECT_LO}–${ECT_HI} °C`,
-  `Тримы ±${TRIM_HI} %`,
-  `Рампа D-4T ХХ ${RAIL_LO.toLocaleString('ru')}–${RAIL_HI.toLocaleString('ru')} kPa`,
-  `Термостат откр. ${TH_LO}–${TH_HI} °C`,
-].map(t => `<span class="chip">${t}</span>`).join('');
-
-/* ===== 5. Charts (Chart.js) — palette comes from CSS tokens (single source) ===== */
-const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-const C = {
-  coolant: cssVar('--coolant'), oil: cssVar('--oil'), iat: cssVar('--iat'),
-  rpm: cssVar('--rpm'), maf: cssVar('--maf'), cat: cssVar('--cat'),
-  stft: cssVar('--stft'), ltft: cssVar('--ltft'), volt: cssVar('--volt'),
-};
-const T = { // chart chrome
-  legend: cssVar('--chart-legend'), tick: cssVar('--chart-tick'),
-  grid: cssVar('--chart-grid'), band: cssVar('--chart-band'),
-  tipBg: cssVar('--secondary'), tipBorder: cssVar('--border'),
-  tipTitle: cssVar('--foreground'), tipBody: cssVar('--secondary-foreground'),
-};
-const bandSet = (label, y) => ({ l: label, c: T.band, d: [4, 4], band: y });
-
-const mkChart = (id, sets) => {
-  const ds = sets.map(s => ({
-    label: s.l, data: [], borderColor: s.c,
-    backgroundColor: s.c.startsWith('#') ? s.c + '18' : s.c,
-    borderWidth: 1.75, pointRadius: 0, tension: 0.3, borderDash: s.d || [],
-    key: s.k,      // data-store series key (undefined for norm bands)
-    band: s.band,  // constant norm line value (undefined for data series)
-  }));
-  return new Chart(document.getElementById(id), {
-    type: 'line',
-    data: { datasets: ds },
-    options: {
-      animation: false,
-      maintainAspectRatio: false,
-      interaction: { mode: 'nearest', intersect: false },
-      plugins: {
-        legend: {
-          labels: { color: T.legend, boxWidth: 8, boxHeight: 2, font: { size: 10 } }
-        },
-        tooltip: {
-          backgroundColor: T.tipBg,
-          borderColor: T.tipBorder,
-          borderWidth: 1,
-          titleColor: T.tipTitle,
-          bodyColor: T.tipBody,
-          callbacks: { title: it => mmss(it[0].parsed.x) }
-        }
-      },
-      scales: {
-        x: {
-          type: 'linear',
-          ticks: { color: T.tick, font: { size: 9.5 }, maxTicksLimit: 8, callback: v => mmss(v) },
-          grid: { color: T.grid }
-        },
-        y: {
-          ticks: { color: T.tick, font: { size: 9.5 } },
-          grid: { color: T.grid }
-        }
-      }
-    }
-  });
-};
-
-const chTemps = mkChart('chTemps', [
-  { l: 'ОЖ', k: 'coolant', c: C.coolant }, { l: 'Масло', k: 'oil_temp', c: C.oil }, { l: 'IAT', k: 'iat', c: C.iat },
-  bandSet(`${TH_HI} термостат`, TH_HI), bandSet(`${TH_LO} термостат`, TH_LO),
-]);
-const chRpm   = mkChart('chRpm', [
-  { l: 'RPM', k: 'rpm', c: C.rpm },
-  bandSet(`${IDLE_HI} ХХ-норма`, IDLE_HI), bandSet(`${IDLE_LO} ХХ-норма`, IDLE_LO),
-]);
-const chAir   = mkChart('chAir', [{ l: 'MAF g/s', k: 'maf', c: C.maf }]);
-const chTrims = mkChart('chTrims', [
-  { l: 'STFT', k: 'stft', c: C.stft }, { l: 'LTFT', k: 'ltft', c: C.ltft },
-  bandSet(`+${TRIM_HI}%`, TRIM_HI), bandSet(`${TRIM_LO}%`, TRIM_LO),
-]);
-const chCat   = mkChart('chCat', [{ l: 'Катализатор °C', k: 'catalyst', c: C.cat }]);
-const chVolt  = mkChart('chVolt', [{ l: 'V', k: 'voltage', c: C.volt }]);
-
-/* ===== 6. Data Model ===== */
-const series = {};
-let cols = [];
-let lastSeq = 0;
-let resetSeq = 0;
-let viewT0 = null;
-
-function resetView() {
-  for (const k of Object.keys(series)) delete series[k];
-  cols.forEach(k => { series[k] = []; });
-  viewT0 = null;
-}
-
-function pushRow(row) {
-  for (const k of cols) {
-    const v = row[k];
-    const n = (v == null || v === '') ? null : +v;
-    (series[k] ||= []).push(k === 'ts' ? +v : (n != null && !isNaN(n) ? n : (v ?? null)));
-  }
-  if (viewT0 == null && series.ts?.length) viewT0 = series.ts[0];
-}
-
-function ingest(row) {
-  if (row.seq != null) {
-    if (row.seq <= lastSeq || row.seq <= resetSeq) return false;
-    lastSeq = row.seq;
-  }
-  pushRow(row);
-  return true;
-}
-
-function absorbSnapshot(msg) {
-  cols = msg.columns;
-  resetView();
-  if (msg.rows && msg.rows.length) updateHud(msg.rows[msg.rows.length - 1]);
-  for (const row of msg.rows) {
-    if (row.seq != null) {
-      if (row.seq <= resetSeq) continue;
-      lastSeq = Math.max(lastSeq, row.seq);
-    }
-    pushRow(row);
-  }
-}
-
-function viewX() {
-  const ts = series.ts || [], t0 = viewT0 ?? 0;
-  return ts.map(t => t - t0);
-}
-
-/* ===== 7. Rendering ===== */
-function repaint(full = true) {
-  const xv = viewX(), n = xv.length;
-  const sync = ch => {
-    ch.data.datasets.forEach(ds => {
-      if (ds.band !== undefined) {          // constant norm line: 2 points, not N
-        ds.data = n ? [{ x: xv[0], y: ds.band }, { x: xv[n - 1], y: ds.band }] : [];
-        return;
-      }
-      const src = series[ds.key] || [];     // dataset knows its series key
-      if (full || ds.data.length > n) ds.data = [];
-      for (let i = ds.data.length; i < n; i++) ds.data.push({ x: xv[i], y: src[i] });
-    });
-    ch.update('none');
-  };
-  [chTemps, chRpm, chAir, chTrims, chCat, chVolt].forEach(sync);
-
-  // Stat cards
-  const last = {};
-  for (const k of cols) last[k] = series[k]?.at(-1);
-  last.ts = xv.at(-1) ?? 0;
-
-  // скорость прогрева: °C/мин за окно RATE_WINDOW_S (разности ts от сдвига вида не зависят)
-  const tWin = (series.ts?.at(-1) ?? 0) - RATE_WINDOW_S;
-  let ref = null;
-  for (let i = (series.ts?.length ?? 0) - 1; i >= 0; i--) {
-    if (series.ts[i] <= tWin) { ref = series.coolant[i]; break; }
-  }
-  const nowC = series.coolant?.at(-1);
-  last._rate = (ref != null && nowC != null) ? nowC - ref : null;
-
-  STATS.forEach((s, i) => {
-    const el = document.getElementById('st' + i);
-    const v = el.querySelector('.stat-val');
-    const val = s.val(last);
-    v.innerHTML = val === '—' ? '—' : val + (s.unit ? `<small>${s.unit}</small>` : '');
-    el.classList.toggle('hi', !!(s.hi && s.hi(last)));
-  });
-}
-
-/* ===== 8. Session Meta ===== */
-function metaUpd(m) {
-  if (!m) return;
-  const c = document.getElementById('clock');
-  c.innerHTML = `${renderIcon('clock', 12)} <span>${mmss(viewX().at(-1) ?? 0)}</span>`;
-
-  const w = document.getElementById('warmed');
-  if (m.warm_at_s != null) { w.textContent = `${tr().warmed} ${mmss(m.warm_at_s)}`; w.className = 'badge on'; }
-  else { w.textContent = tr().warming; }
-
-  const ad = document.getElementById('adapter');
-  if (m.adapter && ad) {
-    const parts = [];
-    if (m.adapter.profile) parts.push(m.adapter.profile);
-    if (m.adapter.ati && m.adapter.ati !== 'SIM') parts.push(m.adapter.ati);
-    if (m.adapter.profile !== 'sim') {
-      parts.push(m.adapter.physical_atsh ? 'ATSH: OK' : 'ATSH: clone (7DF)');
-    }
-    ad.textContent = parts.join(' · ');
-    ad.style.display = parts.length ? '' : 'none';
-    ad.className = 'badge ' + (m.adapter.physical_atsh ? 'on' : 'off');
-    ad.title = m.adapter.physical_atsh
-      ? 'Physical ATSH supported'
-      : 'Functional 7DF mode only (standard Mode-01 telemetry)';
-  }
-
-  const mode = document.getElementById('mode');
-  if (m.finished) {
-    mode.textContent = tr().done;
-    mode.className = 'badge on';
-    return;
-  }
-  mode.textContent = m.mode === 'cold' ? tr().cold : tr().warm;
-  mode.className = 'badge ' + (m.mode === 'cold' ? 'cold' : 'warm');
-}
-
-function applyLang(lang) {
-  curLang = I18N[lang] ? lang : 'ru';
-  localStorage.setItem('chr_lang', curLang);
-  document.documentElement.lang = curLang;
-  const sel = document.getElementById('lang-select');
-  if (sel) sel.value = curLang;
-  const dict = tr();
-  document.getElementById('reset').textContent = dict.reset;
-  STATS.forEach((s, i) => {
-    const el = document.getElementById('st' + i);
-    if (!el || !dict.stats[i]) return;
-    el.querySelector('.stat-title').textContent = dict.stats[i][0];
-    el.querySelector('.stat-sub').textContent = dict.stats[i][1] + (s.unit ? ' · ' + s.unit : '');
-  });
-  document.querySelectorAll('.chart-header h2').forEach((h2, i) => {
-    if (dict.charts[i]) h2.textContent = dict.charts[i];
-  });
-  const live = document.getElementById('live');
-  const tx = document.getElementById('live-tx');
-  if (live && tx) tx.textContent = live.classList.contains('on') ? dict.online : dict.offline;
-  repaint(false);
-}
-document.getElementById('lang-select').addEventListener('change', e => applyLang(e.target.value));
-applyLang(curLang);
-
-/* ===== 9. Reset View ===== */
-document.getElementById('reset').addEventListener('click', () => {
-  resetSeq = lastSeq;
-  resetView();
-  repaint();
-  const n = document.getElementById('reset-note');
-  n.textContent = 'вид очищен · запись продолжается';
-  n.style.opacity = '1';
-  setTimeout(() => { n.style.opacity = '0'; }, RESET_NOTE_MS);
-});
-
-/* ===== 10. WebSocket ===== */
-let ws = null, wsGen = 0, runId = null;
-function connect() {
-  const gen = ++wsGen;
-  if (ws) { ws.onclose = null; try { ws.close(); } catch (e) {} }
-  const sock = new WebSocket(`ws://${location.host}/ws`);
-  ws = sock;
-  const live = document.getElementById('live');
-  const tx = document.getElementById('live-tx');
-
-  sock.onopen = () => {
-    if (gen !== wsGen) return;
-    tx.textContent = 'онлайн';
-    live.className = 'badge on';
-  };
-  sock.onclose = () => {
-    if (gen !== wsGen) return;
-    tx.textContent = 'нет связи';
-    live.className = 'badge off';
-    setTimeout(connect, RECONNECT_MS);
-  };
-  sock.onmessage = ev => {
-    if (gen !== wsGen) return;
-    const msg = JSON.parse(ev.data);
-    if (msg.run && msg.run !== runId) {
-      runId = msg.run;
-      lastSeq = 0;
-      resetSeq = 0;
-    }
-    let added = false;
-    if (msg.type === 'snapshot') {
-      absorbSnapshot(msg);
-      added = true;
-    } else if (msg.type === 'samples') {
-      if (msg.rows && msg.rows.length) updateHud(msg.rows[msg.rows.length - 1]);
-      for (const row of msg.rows) {
-        if (ingest(row)) added = true;
-      }
-    }
-    metaUpd(msg.meta);
-    if (added) repaint(msg.type === 'snapshot');
-  };
-}
-connect();
 </script>
-<script>
-function switchTab(name, btn) {
-  document.getElementById('tab-telemetry').style.display = name === 'telemetry' ? '' : 'none';
-  document.getElementById('tab-hud').style.display = name === 'hud' ? '' : 'none';
-  document.getElementById('tab-tweaks').style.display = name === 'tweaks' ? '' : 'none';
-  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-  if (btn) btn.classList.add('active');
-  if (name === 'tweaks' && !window._tweaksLoaded) loadTweaks();
-}
-
-function showTweakBanner(kind, text) {
-  const el = document.getElementById('tweak-banner');
-  el.className = 'tweak-banner show ' + kind;
-  document.getElementById('tweak-banner-text').textContent = text;
-}
-
-async function loadTweaks() {
-  window._tweaksLoaded = true;
-  try {
-    const [res, stateRes] = await Promise.all([fetch('/api/tweaks'), fetch('/api/tweaks/states')]);
-    const data = await res.json();
-    const stateData = await stateRes.json();
-    const states = stateData.states || {};
-    const supported = stateData.supported || {};
-    const grid = document.getElementById('tweak-grid');
-    grid.innerHTML = '';
-    for (const t of data.tweaks || []) {
-      const isSup = supported[t.id] === true;   // honestly read by the adapter this session
-      const isChecked = !!states[t.id];
-      const card = document.createElement('div');
-      card.className = 'tweak-card';
-      if (!isSup) card.style.opacity = '0.45';
-      const dot = `<span title="${isSup ? 'прочитано адаптером' : 'не прочитано адаптером'}" class="dot ${isSup ? 'dot-read' : 'dot-unknown'}"></span>`;
-      const desc = isSup ? t.description : (supported[t.id] === false ? 'Не поддерживается на этом авто' : 'Не читалось в этой сессии');
-      const warnBadge = t.verified === false ? `<div style="color:#f59e0b;font-size:12px;margin-top:2px;">⚠ не проверено на C-HR</div>` : '';
-      const info = `<div><div class="tweak-title">${t.title}${dot}</div><div class="tweak-desc">${desc}</div>${warnBadge}<div class="tweak-meta">${t.ecu} · ${t.protocol}</div></div>`;
-      const ctrl = t.kind === 'switch'
-        ? `<label class="switch"><input type="checkbox" ${isChecked ? 'checked' : ''} ${isSup ? '' : 'disabled'} onchange="runTweak('${t.id}', this.checked, this)"><span class="slider"></span></label>`
-        : `<button class="tweak-btn" ${isSup ? '' : 'disabled'} onclick="runTweak('${t.id}', true, this)">Execute</button>`;
-      card.innerHTML = info + ctrl;
-      grid.appendChild(card);
-    }
-  } catch (e) {
-    showTweakBanner('err', 'Failed to load tweaks: ' + e);
-  }
-}
-
-async function runTweak(id, enabled, el) {
-  showTweakBanner('busy', '⏳ Sending command (' + id + ')...');
-  if (el) el.disabled = true;
-  try {
-    const res = await fetch('/api/tweak', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({id, enabled})
-    });
-    const data = await res.json();
-    showTweakBanner(data.ok ? 'ok' : 'err', (data.ok ? '✅ ' : '❌ ') + data.message);
-    if (!data.ok && el) el.checked = !enabled;   // command did not apply — revert the control
-    const log = document.getElementById('tweak-log');
-    log.value += (log.value ? '\n' : '') + (data.log_line || JSON.stringify(data));
-    log.scrollTop = log.scrollHeight;
-  } catch (e) {
-    showTweakBanner('err', '❌ Request failed: ' + e);
-    if (el) el.checked = !enabled;
-  } finally {
-    if (el) el.disabled = false;
-  }
-}
-
-/* HUD: mirror + screen wake lock (released on toggle-off, re-acquired on tab return) */
-let hudMirrorOn = false;
-let hudWakeLock = null;
-async function hudKeepScreenOn(on) {
-  try {
-    if (on && navigator.wakeLock) hudWakeLock = await navigator.wakeLock.request('screen');
-    else { hudWakeLock?.release(); hudWakeLock = null; }
-  } catch (_) { hudWakeLock = null; }
-}
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && hudMirrorOn) hudKeepScreenOn(true);
-});
-
-function toggleHudMirror() {
-  hudMirrorOn = !hudMirrorOn;
-  const g = document.getElementById('hud-grid');
-  const btn = document.getElementById('hud-mirror-btn');
-  g.style.transform = hudMirrorOn ? 'scaleX(-1)' : '';
-  btn.textContent = hudMirrorOn ? 'Зеркало: ВКЛ' : 'Зеркало (HUD)';
-  hudKeepScreenOn(hudMirrorOn);
-}
-
-function updateHud(row) {
-  if (!row) return;
-  // Norm-driven bands, same constants as the telemetry tab (never hardcoded)
-  const hudCoolantColor = v => {
-    if (v == null) return 'var(--muted-foreground)';
-    if (v < TH_LO) return 'var(--coolant)';        // ещё прогревается
-    if (v <= ECT_HI) return 'var(--ok)';           // рабочий диапазон
-    return 'var(--warn)';                          // выше нормы
-  };
-  const set = (id, val, unit, d = 0, color = null) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    const txt = (val !== null && val !== undefined && !Number.isNaN(Number(val))) ? Number(val).toFixed(d) : '—';
-    el.innerHTML = `${txt}<span class="hud-unit">${unit}</span>`;
-    if (color) el.style.color = color;
-  };
-  set('hud-speed', row.speed, 'км/ч', 0);
-  set('hud-rpm', row.rpm, 'RPM', 0);
-  set('hud-coolant', row.coolant, '°C', 1, hudCoolantColor(row.coolant));
-  set('hud-oil', row.oil_temp, '°C', 1);
-  set('hud-stft', row.stft, '%', 1);
-  set('hud-ltft', row.ltft, '%', 1);
-  set('hud-volt', row.voltage, 'V', 2);
-  set('hud-cvt', row.cvt_temp, '°C', 1);
-}
-
-function copyTweakLog() {
-  const log = document.getElementById('tweak-log');
-  navigator.clipboard?.writeText(log.value);
-}
-</script>
-</div>
+<script src="/static/dashboard.js"></script>
+<script src="/static/tweaks_hud.js"></script>
 </body>
 </html>
